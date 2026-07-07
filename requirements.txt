@@ -1,49 +1,49 @@
 # Core Framework
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
-python-multipart==0.0.18         # 表单/文件上传支持
+python-multipart==0.0.18         
 
 # Database & ORM
 sqlalchemy[asyncio]==2.0.36
-asyncpg==0.30.0                  # PostgreSQL异步驱动
-alembic==1.14.1                  # 数据库迁移
-psycopg2-binary==2.9.10          # 备用同步驱动（非强制）
+asyncpg==0.30.0                  
+alembic==1.14.1                 
+psycopg2-binary==2.9.10          
 
 # Authentication & Security
-python-jose[cryptography]==3.3.0 # JWT处理
-passlib[bcrypt]==1.7.4           # 密码哈希
-bcrypt==4.0.1                    # passlib所需底层库
+python-jose[cryptography]==3.3.0 
+passlib[bcrypt]==1.7.4           
+bcrypt==4.0.1                    
 
 # Caching
 redis==5.2.1
-hiredis==2.4.0                   # Redis解析器加速
+hiredis==2.4.0                   
 
 # Async Task Queue
 celery[redis]==5.4.0
-flower==2.0.1                    # 可选：Celery监控界面
+flower==2.0.1                    
 
 # Data Analysis
 pandas==2.2.3
 
 # File & Image Processing
-Pillow==11.0.0                   # 缩略图生成
-python-magic==0.4.27             # 文件类型检测
+Pillow==11.0.0                   
+python-magic==0.4.27            
 
 # Data Validation
 pydantic[email]==2.10.3
 pydantic-settings==2.7.0
 
 # HTTP / CORS
-httpx==0.28.1                    # 测试或外部API调用
+httpx==0.28.1                    
 
 # Logging & Monitoring
-python-json-logger==2.0.7        # JSON结构化日志
+python-json-logger==2.0.7        
 
 # Development & Testing
 pytest==8.3.4
 pytest-asyncio==0.24.0
-httpx==0.28.1                    # TestClient依赖
-factory-boy==3.3.0               # 测试数据工厂
+httpx==0.28.1                    
+factory-boy==3.3.0               
 
-# Deployment (可选)
-gunicorn==23.0.0                 # 生产环境WSGI转ASGI
+# Deployment 
+gunicorn==23.0.0                 
