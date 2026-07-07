@@ -33,6 +33,9 @@ python-magic==0.4.27
 pydantic[email]==2.10.3
 pydantic-settings==2.7.0
 
+# Environment
+python-dotenv==1.0.1
+
 # HTTP / CORS
 httpx==0.28.1                    
 

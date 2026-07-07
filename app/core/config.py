@@ -2,6 +2,11 @@
 from pydantic_settings import BaseSettings
 from typing import List
 
+# 通过 python-dotenv 加载 .env 文件到 os.environ
+from dotenv import load_dotenv
+
+load_dotenv()
+
 
 class Settings(BaseSettings):
     # 应用
@@ -47,7 +52,7 @@ class Settings(BaseSettings):
     # CORS
     CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://localhost:5173"]
 
-    model_config = {"env_file": ".env", "case_sensitive": True}
+    model_config = {"case_sensitive": True}
 
 
 settings = Settings()
