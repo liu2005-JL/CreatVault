@@ -1,1 +1,354 @@
-"""服务层 - 公共接口"""
+"""资源管理业务逻辑 - 上传/CRUD/下载/评论"""
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import BinaryIO, Optional
+
+from fastapi import HTTPException, UploadFile, status
+from sqlalchemy import select, func
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.core.config import settings
+from app.models.resource import Resource
+from app.models.tag import Tag
+from app.models.comment import Comment
+from app.models.user import User
+from app.models.activity_log import ActivityLog
+from app.services.file_storage import file_storage
+from app.utils.file_utils import generate_filename, detect_mime_type
+from app.utils.redis_client import get_redis
+from app.schemas.comment import CommentCreate
+from app.schemas.resource import ResourceUpdateRequest
+
+
+async def upload_single(
+    db: AsyncSession,
+    file: UploadFile,
+    uploader: User,
+    title: Optional[str] = None,
+    description: Optional[str] = None,
+    category_id: Optional[int] = None,
+    project_id: Optional[int] = None,
+    tags: list[str] | None = None,
+    is_public: bool = False,
+) -> Resource:
+    """上传单个文件"""
+    if tags is None:
+        tags = []
+
+    # 校验类型
+    if file.content_type not in settings.ALLOWED_MIME_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unsupported file type: {file.content_type}",
+        )
+
+    # 生成唯一文件名
+    stored_name = generate_filename(file.filename or "unknown")
+    mime_type = file.content_type or detect_mime_type(file.filename or "")
+
+    # 保存文件
+    file_content = await file.read()
+    file_size = len(file_content)
+
+    # 检查配额
+    if uploader.storage_used + file_size > settings.DEFAULT_STORAGE_QUOTA_MB * 1024 * 1024:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Storage quota exceeded",
+        )
+
+    filepath = await file_storage.save(
+        type("FileObj", (), {"read": lambda self: file_content, "seek": lambda self, _: None})(),
+        stored_name,
+    )
+
+    # 解析图片尺寸
+    width, height = None, None
+    if mime_type and mime_type.startswith("image/"):
+        try:
+            from PIL import Image
+            from io import BytesIO
+            img = Image.open(BytesIO(file_content))
+            width, height = img.size
+        except Exception:
+            pass
+
+    # 创建资源记录
+    resource = Resource(
+        filename=stored_name,
+        original_name=file.filename or stored_name,
+        file_path=filepath,
+        mime_type=mime_type,
+        size=file_size,
+        width=width,
+        height=height,
+        title=title or file.filename,
+        description=description,
+        uploader_id=uploader.id,
+        category_id=category_id,
+        project_id=project_id,
+        is_public=is_public,
+    )
+
+    db.add(resource)
+    await db.flush()
+
+    # 处理标签关联
+    if tags:
+        await _set_resource_tags(db, resource, tags)
+
+    # 更新用户已用空间
+    uploader.storage_used += file_size
+
+    # 记录日志
+    await _log_activity(db, uploader.id, "resource:upload", resource.id, f"Uploaded {stored_name}")
+
+    await db.flush()
+    return resource
+
+
+async def upload_batch(
+    db: AsyncSession,
+    files: list[UploadFile],
+    uploader: User,
+) -> list[Resource]:
+    """批量上传文件"""
+    results = []
+    for file in files:
+        resource = await upload_single(db, file, uploader)
+        results.append(resource)
+    return results
+
+
+async def get_resource_list(
+    db: AsyncSession,
+    page: int = 1,
+    page_size: int = 20,
+    mime_type: Optional[str] = None,
+    category_id: Optional[int] = None,
+    uploader_id: Optional[int] = None,
+    sort_by: str = "created_at",
+    order: str = "desc",
+    is_public: Optional[bool] = None,
+) -> tuple[list[Resource], int]:
+    """获取资源列表（分页、过滤、排序）"""
+    query = (
+        select(Resource)
+        .options(selectinload(Resource.tags), selectinload(Resource.uploader))
+        .where(Resource.deleted_at.is_(None))
+    )
+
+    if mime_type:
+        query = query.where(Resource.mime_type == mime_type)
+    if category_id is not None:
+        query = query.where(Resource.category_id == category_id)
+    if uploader_id is not None:
+        query = query.where(Resource.uploader_id == uploader_id)
+    if is_public is not None:
+        query = query.where(Resource.is_public == is_public)
+
+    # 计数
+    count_query = select(func.count()).select_from(Resource).where(Resource.deleted_at.is_(None))
+    if mime_type:
+        count_query = count_query.where(Resource.mime_type == mime_type)
+    if category_id is not None:
+        count_query = count_query.where(Resource.category_id == category_id)
+    if uploader_id is not None:
+        count_query = count_query.where(Resource.uploader_id == uploader_id)
+    if is_public is not None:
+        count_query = count_query.where(Resource.is_public == is_public)
+
+    total = (await db.execute(count_query)).scalar() or 0
+
+    # 排序
+    sort_col = getattr(Resource, sort_by, Resource.created_at)
+    query = query.order_by(sort_col.asc() if order == "asc" else sort_col.desc())
+
+    # 分页
+    offset = (page - 1) * page_size
+    result = await db.execute(query.offset(offset).limit(page_size))
+    items = list(result.scalars().all())
+
+    return items, total
+
+
+async def get_resource_by_id(
+    db: AsyncSession, resource_id: int
+) -> Resource:
+    """根据 ID 获取资源详情"""
+    result = await db.execute(
+        select(Resource)
+        .options(
+            selectinload(Resource.tags),
+            selectinload(Resource.uploader),
+            selectinload(Resource.comments).selectinload(Comment.user),
+            selectinload(Resource.category),
+        )
+        .where(Resource.id == resource_id, Resource.deleted_at.is_(None))
+    )
+    resource = result.scalar_one_or_none()
+    if resource is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found")
+    return resource
+
+
+async def update_resource(
+    db: AsyncSession,
+    resource_id: int,
+    req: ResourceUpdateRequest,
+    updated_by: User,
+) -> Resource:
+    """更新资源元信息"""
+    resource = await get_resource_by_id(db, resource_id)
+
+    if req.title is not None:
+        resource.title = req.title
+    if req.description is not None:
+        resource.description = req.description
+    if req.category_id is not None:
+        resource.category_id = req.category_id
+    if req.project_id is not None:
+        resource.project_id = req.project_id
+    if req.tags is not None:
+        resource.tags.clear()
+        await _set_resource_tags(db, resource, req.tags)
+    if req.is_public is not None:
+        resource.is_public = req.is_public
+
+    # 清除缓存
+    r = await get_redis()
+    await r.delete(f"resource:{resource_id}")
+
+    await _log_activity(db, updated_by.id, "resource:update", resource_id, "Updated metadata")
+    await db.flush()
+    return resource
+
+
+async def soft_delete_resource(
+    db: AsyncSession, resource_id: int, deleted_by: User
+) -> None:
+    """软删除资源（移入回收站）"""
+    resource = await get_resource_by_id(db, resource_id)
+    resource.deleted_at = datetime.now(timezone.utc)
+
+    await _log_activity(db, deleted_by.id, "resource:delete", resource_id, "Soft deleted")
+
+
+async def get_download_url(
+    resource: Resource,
+    expires_in: int = 3600,
+) -> str:
+    """生成预签名下载链接（生产环境用 MinIO presigned URL，这里用本地文件路径）"""
+    import secrets
+    token = secrets.token_urlsafe(32)
+    r = await get_redis()
+    await r.setex(f"download:{token}", expires_in, resource.file_path)
+
+    await _log_activity(None, None, "resource:download", resource.id, "Download link generated")
+    return f"/api/v1/resources/download/{token}"
+
+
+async def generate_share_link(
+    db: AsyncSession,
+    resource: Resource,
+    expires_hours: int,
+    owner: User,
+) -> str:
+    """生成分享链接"""
+    import secrets
+    token = secrets.token_urlsafe(32)
+    expires_seconds = expires_hours * 3600
+    r = await get_redis()
+    await r.setex(f"share:{token}", expires_seconds, str(resource.id))
+
+    await _log_activity(db, owner.id, "resource:share", resource.id, f"Share link created ({expires_hours}h)")
+    return f"/api/v1/resources/shared/{token}"
+
+
+async def add_comment(
+    db: AsyncSession,
+    resource_id: int,
+    user: User,
+    req: CommentCreate,
+) -> Comment:
+    """给资源添加评论"""
+    resource = await get_resource_by_id(db, resource_id)
+
+    comment = Comment(
+        resource_id=resource.id,
+        user_id=user.id,
+        content=req.content,
+    )
+    db.add(comment)
+    await db.flush()
+
+    await _log_activity(db, user.id, "comment:create", resource_id, "Added comment")
+
+    # 清除缓存
+    r = await get_redis()
+    await r.delete(f"resource:{resource_id}")
+
+    return comment
+
+
+async def get_comments(
+    db: AsyncSession,
+    resource_id: int,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[Comment], int]:
+    """获取资源评论列表"""
+    await get_resource_by_id(db, resource_id)
+
+    count_result = await db.execute(
+        select(func.count()).select_from(Comment).where(Comment.resource_id == resource_id)
+    )
+    total = count_result.scalar() or 0
+
+    offset = (page - 1) * page_size
+    result = await db.execute(
+        select(Comment)
+        .options(selectinload(Comment.user))
+        .where(Comment.resource_id == resource_id)
+        .order_by(Comment.created_at.desc())
+        .offset(offset)
+        .limit(page_size)
+    )
+    comments = list(result.scalars().all())
+    return comments, total
+
+
+async def _set_resource_tags(db: AsyncSession, resource: Resource, tag_names: list[str]) -> None:
+    """设置资源标签关联"""
+    for name in tag_names:
+        name = name.strip().lower()
+        if not name:
+            continue
+        result = await db.execute(select(Tag).where(Tag.name == name))
+        tag = result.scalar_one_or_none()
+        if tag is None:
+            tag = Tag(name=name)
+            db.add(tag)
+            await db.flush()
+        if tag not in resource.tags:
+            resource.tags.append(tag)
+
+
+async def _log_activity(
+    db: AsyncSession | None,
+    user_id: int | None,
+    action: str,
+    resource_id: int | None,
+    details: str | None,
+) -> None:
+    """记录操作日志"""
+    if db is None:
+        return
+    log = ActivityLog(
+        user_id=user_id,
+        action=action,
+        resource_id=resource_id,
+        details=details,
+    )
+    db.add(log)
