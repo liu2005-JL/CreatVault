@@ -44,6 +44,8 @@ from app.api.v1.resources import router as resources_router
 from app.api.v1.search import router as search_router
 from app.api.v1.categories import router as categories_router
 from app.api.v1.tags import router as tags_router
+from app.api.v1.analytics import router as analytics_router
+from app.api.v1.admin import router as admin_router
 
 app.include_router(auth_router, prefix=settings.API_V1_PREFIX)
 app.include_router(users_router, prefix=settings.API_V1_PREFIX)
@@ -51,6 +53,8 @@ app.include_router(resources_router, prefix=settings.API_V1_PREFIX)
 app.include_router(search_router, prefix=settings.API_V1_PREFIX)
 app.include_router(categories_router, prefix=settings.API_V1_PREFIX)
 app.include_router(tags_router, prefix=settings.API_V1_PREFIX)
+app.include_router(analytics_router, prefix=settings.API_V1_PREFIX)
+app.include_router(admin_router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/health")
