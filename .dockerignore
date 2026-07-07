@@ -1,0 +1,62 @@
+# ===== 私密环境变量 =====
+.env
+.env.*
+*.key
+*.pem
+*.p12
+credentials*
+
+# ===== 版本控制 =====
+.git
+.gitignore
+.gitattributes
+
+# ===== Python =====
+__pycache__
+*.py[cod]
+*.egg-info
+.eggs
+dist
+build
+*.egg
+
+# ===== 虚拟环境 =====
+venv
+.venv
+env
+.env
+
+# ===== IDE =====
+.idea
+.vscode
+*.swp
+*.swo
+*~
+
+# ===== 测试 =====
+.pytest_cache
+.mypy_cache
+.coverage
+htmlcov
+tests
+
+# ===== 文档 =====
+*.md
+LICENSE
+
+# ===== Docker =====
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# ===== 上传文件（运行时挂载）=====
+uploads/*
+!uploads/.gitkeep
+
+# ===== 系统文件 =====
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# ===== Alembic =====
+alembic.ini

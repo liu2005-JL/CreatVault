@@ -2,10 +2,12 @@ services:
   postgres:
     image: postgres:15-alpine
     container_name: creatvault-db
+    env_file:
+      - .env
     environment:
       POSTGRES_DB: creatvault
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
     ports:
       - "5432:5432"
     volumes:
@@ -29,32 +31,14 @@ services:
       timeout: 5s
       retries: 5
 
-  celery_worker:
-    build: .
-    container_name: creatvault-worker
-    command: celery -A app.tasks.thumbnails.celery_app worker --loglevel=info -Q default
-    environment:
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@postgres:5432/creatvault
-      - REDIS_URL=redis://redis:6379/0
-      - CELERY_BROKER_URL=redis://redis:6379/1
-      - CELERY_RESULT_BACKEND=redis://redis:6379/2
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./uploads:/app/uploads
-
   app:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: creatvault-app
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-    environment:
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@postgres:5432/creatvault
-      - REDIS_URL=redis://redis:6379/0
-      - CELERY_BROKER_URL=redis://redis:6379/1
-      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+    env_file:
+      - .env
     ports:
       - "8000:8000"
     depends_on:
@@ -63,8 +47,28 @@ services:
       redis:
         condition: service_healthy
     volumes:
-      - .:/app
+      - ./.env:/app/.env:ro
       - ./uploads:/app/uploads
+      # 开发模式：挂载源码实现热重载
+      - ./app:/app/app:ro
+
+  celery_worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: creatvault-worker
+    command: celery -A app.tasks.thumbnails.celery_app worker --loglevel=info -Q default
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./.env:/app/.env:ro
+      - ./uploads:/app/uploads
+      - ./app:/app/app:ro
 
 volumes:
   postgres_data:

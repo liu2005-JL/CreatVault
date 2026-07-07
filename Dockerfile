@@ -7,14 +7,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libmagic1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Python 依赖
+# Python 依赖（分层缓存）
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # 应用代码
-COPY . .
+COPY app/ ./app/
 
-# 创建上传目录
+# 运行时目录
 RUN mkdir -p uploads/thumbnails
 
 EXPOSE 8000
