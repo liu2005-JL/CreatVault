@@ -3,9 +3,10 @@ from pydantic_settings import BaseSettings
 from typing import List
 
 # 通过 python-dotenv 加载 .env 文件到 os.environ
-from dotenv import load_dotenv
+# find_dotenv 自动向上搜索目录树，确保无论从哪个目录启动都能找到 .env
+from dotenv import load_dotenv, find_dotenv
 
-load_dotenv()
+load_dotenv(find_dotenv())
 
 
 class Settings(BaseSettings):
