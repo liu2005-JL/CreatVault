@@ -10,15 +10,10 @@ from app.core.config import settings
 from app.core.database import Base
 
 # 导入所有模型以确保它们在 metadata 中注册
-from app.models.user import User
-from app.models.role import Role
-from app.models.resource import Resource
-from app.models.category import Category
-from app.models.tag import Tag
-from app.models.resource_tag import ResourceTag
-from app.models.comment import Comment
-from app.models.activity_log import ActivityLog
-from app.models.project import Project
+from app.models import (
+    User, Role, Resource, Category, Tag,
+    ResourceTag, Comment, ActivityLog, Project,
+)
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)

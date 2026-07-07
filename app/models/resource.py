@@ -31,7 +31,7 @@ class Resource(Base):
     uploader_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("users.id"), nullable=False, index=True
     )
-    uploader: Mapped["User"] = relationship("User", back_populates="resources", lazy="selectin")
+    uploader: Mapped["User"] = relationship("User", back_populates="resources", lazy="selectin")  # type: ignore  # noqa: F821
     category_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("categories.id"), default=None, index=True
     )

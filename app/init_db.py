@@ -1,17 +1,10 @@
 """数据库迁移初始化脚本 - 创建默认迁移"""
 import asyncio
 from app.core.database import engine, Base
-
-# 导入所有模型
-from app.models.user import User
-from app.models.role import Role
-from app.models.resource import Resource
-from app.models.category import Category
-from app.models.tag import Tag
-from app.models.resource_tag import ResourceTag
-from app.models.comment import Comment
-from app.models.activity_log import ActivityLog
-from app.models.project import Project
+from app.models import (
+    User, Role, Resource, Category, Tag,
+    ResourceTag, Comment, ActivityLog, Project,
+)
 
 
 async def init_db():

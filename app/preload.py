@@ -1,12 +1,12 @@
 """初始化脚本：创建默认角色（在首次启动时由应用自动执行）"""
 import asyncio
 from app.core.database import async_session
-from app.models.role import Role, DEFAULT_PERMISSIONS
+from app.models import Role, DEFAULT_PERMISSIONS
 from sqlalchemy import select
 
 
 async def seed_roles():
-    """创建默认角色：admin, member, viewer"""
+    """创建默认角色:admin, member, viewer"""
     async with async_session() as db:
         for role_name, permissions in DEFAULT_PERMISSIONS.items():
             result = await db.execute(select(Role).where(Role.name == role_name))
