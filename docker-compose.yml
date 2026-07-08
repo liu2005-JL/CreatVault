@@ -82,6 +82,27 @@ services:
       - ./uploads:/app/uploads
       - ./app:/app/app:ro
 
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: creatvault-frontend
+    environment:
+      # 容器内代理指向 app 服务
+      VITE_API_TARGET: http://app:8000
+    ports:
+      - "5173:5173"
+    depends_on:
+      - app
+    volumes:
+      # 挂载源码实现热重载
+      - ./frontend/src:/app/src:ro
+      - ./frontend/index.html:/app/index.html:ro
+      - ./frontend/vite.config.ts:/app/vite.config.ts:ro
+      - ./frontend/tailwind.config.js:/app/tailwind.config.js:ro
+      - ./frontend/postcss.config.js:/app/postcss.config.js:ro
+      - ./frontend/tsconfig.json:/app/tsconfig.json:ro
+
 volumes:
   postgres_data:
   redis_data:
