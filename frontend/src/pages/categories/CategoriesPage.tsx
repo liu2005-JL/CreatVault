@@ -66,7 +66,7 @@ export default function CategoriesPage() {
     });
   };
 
-  useEffect(() => fetch(), []);
+  useEffect(() => { fetch(); }, []);
 
   const handleCreate = async () => {
     if (!newName.trim()) return;

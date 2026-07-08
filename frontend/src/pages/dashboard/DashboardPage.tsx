@@ -27,15 +27,16 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const fetchData = () => {
+    setLoading(true);
+    setError('');
     Promise.all([
-      analyticsApi.uploadTrends({ start_date: '', end_date: '', granularity: 'day' }),
-      analyticsApi.hotResources({ limit: 10 }),
-      analyticsApi.userActivity({ top_n: 10 }),
+      analyticsApi.uploadTrends({ granularity: 'day' }),
+      analyticsApi.hotResources({ top_n: 10 }),
+      analyticsApi.userActivity(),
       analyticsApi.storageSummary(),
     ])
       .then(([t, h, u, s]) => {
-        // 后端返回直接数组，axios data 即数组
         setTrends(Array.isArray(t.data) ? t.data : []);
         setHotResources(Array.isArray(h.data) ? h.data : []);
         setUserActivity(Array.isArray(u.data) ? u.data : []);
@@ -46,7 +47,9 @@ export default function DashboardPage() {
         setError('数据分析加载失败，请刷新重试');
       })
       .finally(() => setLoading(false));
-  }, []);
+  };
+
+  useEffect(() => { fetchData(); }, []);
 
   // 将 by_type (Record<string,number>) 转换为数组用于饼图
   const byTypeArray =
@@ -61,7 +64,7 @@ export default function DashboardPage() {
       <div className="text-center py-20">
         <p className="text-red-500 mb-4">{error}</p>
         <button
-          onClick={() => window.location.reload()}
+          onClick={fetchData}
           className="px-4 py-2 bg-primary-600 text-white rounded-lg text-sm"
         >
           刷新页面

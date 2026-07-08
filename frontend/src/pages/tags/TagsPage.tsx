@@ -12,11 +12,11 @@ export default function TagsPage() {
   const [editName, setEditName] = useState('');
 
   const fetch = () => tagsApi.list().then(({ data }) => {
-    setTags(data);
+    setTags(data.items ?? []);
     setLoading(false);
   });
 
-  useEffect(() => fetch(), []);
+  useEffect(() => { fetch(); }, []);
 
   const handleCreate = async () => {
     if (!newName.trim()) return;

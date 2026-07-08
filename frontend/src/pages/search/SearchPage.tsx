@@ -4,6 +4,7 @@ import { Search } from 'lucide-react';
 import { searchApi } from '../../api/client';
 import type { ResourceListOut } from '../../types';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
+import ProtectedImage from '../../components/common/ProtectedImage';
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -69,8 +70,8 @@ export default function SearchPage() {
                 >
                   <div className="w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center shrink-0 overflow-hidden">
                     {r.mime_type.startsWith('image/') ? (
-                      <img
-                        src={`/api/v1/resources/${r.id}/download`}
+                      <ProtectedImage
+                        resourceId={r.id}
                         alt=""
                         className="w-full h-full object-cover"
                       />

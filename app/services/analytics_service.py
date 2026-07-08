@@ -193,10 +193,13 @@ async def get_storage_summary(db: AsyncSession) -> StorageSummary:
     row = total_result.one()
     resource_count, total_used = row[0] or 0, row[1] or 0
 
-    # 按类型分布
+    # 按类型分布（用 split_part 提取 mime_type 的主类型）
     type_result = await db.execute(
         select(
-            func.substring(Resource.mime_type, 1, func.position("/", Resource.mime_type) - 1).label("type_group"),
+            func.coalesce(
+                func.nullif(func.split_part(Resource.mime_type, "/", 1), ""),
+                "other"
+            ).label("type_group"),
             func.count(Resource.id),
         )
         .where(Resource.deleted_at.is_(None))

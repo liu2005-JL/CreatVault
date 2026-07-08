@@ -1,34 +1,72 @@
-import { useState } from 'react';
-import { Link, useLocation, Navigate } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 
 export default function LoginPage() {
   const { login, isAuthenticated, isLoading } = useAuth();
+  const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: { pathname: string } })?.from?.pathname || '/';
+
+  const rawFrom = (location.state as { from?: { pathname: string } })?.from?.pathname;
+  const from = typeof rawFrom === 'string' && rawFrom.startsWith('/') ? rawFrom : '/';
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // 已登录则重定向
-  if (!isLoading && isAuthenticated) {
-    return <Navigate to={from} replace />;
+  // 登录成功后自动跳转 — useEffect 保证状态已提交到 DOM
+  useEffect(() => {
+    if (!isLoading && isAuthenticated) {
+      try {
+        navigate(from, { replace: true });
+      } catch {
+        // 兜底：React Router 导航异常时直接跳转
+        window.location.href = from;
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, isLoading]);
+
+  // 1. 首次加载：检查本地 token 有效性
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="animate-spin h-8 w-8 border-4 border-primary-600 border-t-transparent rounded-full" />
+      </div>
+    );
   }
 
+  // 2. 已登录且在跳转中
+  if (isAuthenticated) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50">
+        <div className="animate-spin h-8 w-8 border-4 border-primary-600 border-t-transparent rounded-full mb-4" />
+        <p className="text-gray-400 text-sm">正在跳转...</p>
+      </div>
+    );
+  }
+
+  // 3. 未登录：显示登录表单
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!username.trim() || !password.trim()) {
+      setError('请输入用户名和密码');
+      return;
+    }
     setError('');
     setSubmitting(true);
     try {
-      await login({ login: username, password });
-      // login 成功后 React 状态已更新，isAuthenticated 变为 true
-      // 触发上方 Navigate 重定向
+      await login({ login: username.trim(), password });
+      // 成功后 useEffect 自动跳转
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { detail?: string } } })?.response?.data
-          ?.detail || '登录失败，请检查用户名和密码';
+      const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+      let msg = '登录失败，请重试';
+      if (typeof detail === 'string') {
+        msg = detail;
+      } else if (Array.isArray(detail)) {
+        msg = detail.map((d: { msg?: string }) => d.msg || '').join('; ') || msg;
+      }
       setError(msg);
     } finally {
       setSubmitting(false);
@@ -49,7 +87,7 @@ export default function LoginPage() {
         >
           <h2 className="text-xl font-semibold text-gray-800">登录</h2>
 
-          {location.state?.registered && (
+          {(location.state as { registered?: boolean })?.registered && (
             <div className="bg-green-50 text-green-600 text-sm rounded-lg px-4 py-3">
               注册成功，请登录
             </div>

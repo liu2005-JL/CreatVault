@@ -76,7 +76,7 @@ export default function AdminLogsPage() {
                     {new Date(l.created_at).toLocaleString('zh-CN')}
                   </td>
                   <td className="px-4 py-3 text-gray-700">
-                    {l.user?.username ?? `#${l.user_id}`}
+                    {l.username ?? `#${l.user_id}`}
                   </td>
                   <td className="px-4 py-3">
                     <span className="px-2 py-0.5 bg-primary-50 text-primary-600 rounded text-xs">

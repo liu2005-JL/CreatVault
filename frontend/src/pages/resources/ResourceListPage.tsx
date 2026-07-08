@@ -10,6 +10,7 @@ import {
 import { resourcesApi } from '../../api/client';
 import type { ResourceListOut } from '../../types';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
+import ProtectedImage from '../../components/common/ProtectedImage';
 
 const typeIcon = (mime: string) => {
   if (mime.startsWith('image/')) return Image;
@@ -79,11 +80,10 @@ export default function ResourceListPage() {
                 >
                   <div className="w-full aspect-video bg-gray-100 rounded-lg flex items-center justify-center mb-3 overflow-hidden">
                     {r.mime_type.startsWith('image/') ? (
-                      <img
-                        src={`/api/v1/resources/${r.id}/download`}
+                      <ProtectedImage
+                        resourceId={r.id}
                         alt={r.original_name}
                         className="w-full h-full object-cover"
-                        loading="lazy"
                       />
                     ) : (
                       <Icon size={32} className="text-gray-400" />

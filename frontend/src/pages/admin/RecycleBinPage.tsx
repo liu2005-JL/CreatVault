@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react';
 import { Trash2, RotateCcw } from 'lucide-react';
 import { adminApi } from '../../api/client';
-import type { Resource } from '../../types';
+import type { RecycleBinItem } from '../../types';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 
 export default function RecycleBinPage() {
-  const [items, setItems] = useState<Resource[]>([]);
+  const [items, setItems] = useState<RecycleBinItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -21,7 +21,7 @@ export default function RecycleBinPage() {
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => fetch(), [page]);
+  useEffect(() => { fetch(); }, [page]);
 
   const handleRestore = async (id: number) => {
     await adminApi.restore(id);

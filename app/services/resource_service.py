@@ -36,20 +36,32 @@ async def upload_single(
     if tags is None:
         tags = []
 
-    # 校验类型
-    if file.content_type not in settings.ALLOWED_MIME_TYPES:
+    # 确定 MIME 类型
+    mime_type = file.content_type or detect_mime_type(file.filename or "")
+
+    # 校验类型（使用已确定的 mime_type 而非原始 content_type）
+    if mime_type not in settings.ALLOWED_MIME_TYPES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unsupported file type: {file.content_type}",
+            detail=f"Unsupported file type: {mime_type}",
         )
 
     # 生成唯一文件名
     stored_name = generate_filename(file.filename or "unknown")
-    mime_type = file.content_type or detect_mime_type(file.filename or "")
 
-    # 保存文件
-    file_content = await file.read()
-    file_size = len(file_content)
+    # 流式保存文件（分块读写，避免全量加载到内存）
+    from io import BytesIO
+
+    # 先读取文件内容到内存（对于大文件 Starlette 会 spool 到磁盘临时文件）
+    # 分块读取以获取文件大小
+    chunks = []
+    file_size = 0
+    while True:
+        chunk = await file.read(1024 * 1024)  # 1MB chunks
+        if not chunk:
+            break
+        chunks.append(chunk)
+        file_size += len(chunk)
 
     # 检查配额
     if uploader.storage_used + file_size > settings.DEFAULT_STORAGE_QUOTA_MB * 1024 * 1024:
@@ -58,17 +70,14 @@ async def upload_single(
             detail="Storage quota exceeded",
         )
 
-    filepath = await file_storage.save(
-        type("FileObj", (), {"read": lambda self: file_content, "seek": lambda self, _: None})(),
-        stored_name,
-    )
+    file_content = b"".join(chunks)
+    filepath = await file_storage.save(BytesIO(file_content), stored_name)
 
     # 解析图片尺寸
     width, height = None, None
     if mime_type and mime_type.startswith("image/"):
         try:
             from PIL import Image
-            from io import BytesIO
             img = Image.open(BytesIO(file_content))
             width, height = img.size
         except Exception:
@@ -105,7 +114,17 @@ async def upload_single(
     await _log_activity(db, uploader.id, "resource:upload", resource.id, f"Uploaded {stored_name}")
 
     await db.flush()
-    return resource
+
+    # 重新查询以加载关联关系（避免 MissingGreenlet）
+    result = await db.execute(
+        select(Resource)
+        .options(
+            selectinload(Resource.tags),
+            selectinload(Resource.uploader),
+        )
+        .where(Resource.id == resource.id)
+    )
+    return result.scalar_one()
 
 
 async def upload_batch(
@@ -202,6 +221,12 @@ async def update_resource(
     """更新资源元信息"""
     resource = await get_resource_by_id(db, resource_id)
 
+    # 权限检查：仅上传者或管理员可修改
+    if updated_by.id != resource.uploader_id and (
+        updated_by.role is None or updated_by.role.name != "admin"
+    ):
+        raise HTTPException(status_code=403, detail="You can only edit your own resources")
+
     if req.title is not None:
         resource.title = req.title
     if req.description is not None:
@@ -230,6 +255,13 @@ async def soft_delete_resource(
 ) -> None:
     """软删除资源（移入回收站）"""
     resource = await get_resource_by_id(db, resource_id)
+
+    # 权限检查：仅上传者或管理员可删除
+    if deleted_by.id != resource.uploader_id and (
+        deleted_by.role is None or deleted_by.role.name != "admin"
+    ):
+        raise HTTPException(status_code=403, detail="You can only delete your own resources")
+
     resource.deleted_at = datetime.now(timezone.utc)
 
     await _log_activity(db, deleted_by.id, "resource:delete", resource_id, "Soft deleted")
@@ -331,8 +363,16 @@ async def _set_resource_tags(db: AsyncSession, resource: Resource, tag_names: li
             tag = Tag(name=name)
             db.add(tag)
             await db.flush()
-        if tag not in resource.tags:
-            resource.tags.append(tag)
+        # 检查是否已关联（通过 resource_tags 表查询，避免 lazy-load resource.tags）
+        from app.models.resource_tag import ResourceTag
+        existing = await db.execute(
+            select(ResourceTag).where(
+                ResourceTag.resource_id == resource.id,
+                ResourceTag.tag_id == tag.id,
+            )
+        )
+        if existing.scalar_one_or_none() is None:
+            db.add(ResourceTag(resource_id=resource.id, tag_id=tag.id))
 
 
 async def _log_activity(

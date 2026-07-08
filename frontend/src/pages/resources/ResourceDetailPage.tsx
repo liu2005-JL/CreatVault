@@ -12,8 +12,10 @@ import {
   FileText,
 } from 'lucide-react';
 import { resourcesApi } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import type { Resource, Comment } from '../../types';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
+import ProtectedImage from '../../components/common/ProtectedImage';
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -32,6 +34,7 @@ const typeIcon = (mime: string) => {
 export default function ResourceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [resource, setResource] = useState<Resource | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [newComment, setNewComment] = useState('');
@@ -98,8 +101,8 @@ export default function ResourceDetailPage() {
         <div className="lg:col-span-2 bg-white rounded-xl border border-gray-100 overflow-hidden">
           <div className="aspect-video bg-gray-100 flex items-center justify-center">
             {resource.mime_type.startsWith('image/') ? (
-              <img
-                src={`/api/v1/resources/${resource.id}/download`}
+              <ProtectedImage
+                resourceId={resource.id}
                 alt={resource.original_name}
                 className="max-w-full max-h-full object-contain"
               />
@@ -148,12 +151,14 @@ export default function ResourceDetailPage() {
               >
                 <Share2 size={16} /> {shareUrl ? '已复制链接' : '分享'}
               </button>
-              <button
-                onClick={handleDelete}
-                className="flex items-center gap-2 px-4 py-2 text-red-500 hover:bg-red-50 rounded-lg transition text-sm ml-auto"
-              >
-                <Trash2 size={16} /> 删除
-              </button>
+              {(user?.role_name === 'admin' || user?.id === resource.uploader_id) && (
+                <button
+                  onClick={handleDelete}
+                  className="flex items-center gap-2 px-4 py-2 text-red-500 hover:bg-red-50 rounded-lg transition text-sm ml-auto"
+                >
+                  <Trash2 size={16} /> 删除
+                </button>
+              )}
             </div>
           </div>
         </div>

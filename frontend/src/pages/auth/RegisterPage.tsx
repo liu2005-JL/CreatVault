@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 
@@ -12,6 +12,7 @@ export default function RegisterPage() {
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [success, setSuccess] = useState(false);
 
   // 已登录则重定向
   if (!isLoading && isAuthenticated) {
@@ -34,16 +35,41 @@ export default function RegisterPage() {
     setSubmitting(true);
     try {
       await register({ username, email, password });
-      navigate('/login', { state: { registered: true } });
+      setSuccess(true);
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { detail?: string } } })?.response?.data
-          ?.detail || '注册失败，请稍后重试';
+      const detail = (err as { response?: { data?: { detail?: unknown } } })
+        ?.response?.data?.detail;
+      let msg = '注册失败，请稍后重试';
+      if (typeof detail === 'string') {
+        msg = detail;
+      } else if (Array.isArray(detail)) {
+        msg = detail.map((d: { msg?: string }) => d.msg || '').join('; ') || msg;
+      }
       setError(msg);
     } finally {
       setSubmitting(false);
     }
   };
+
+  if (success) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary-50 to-white px-4">
+        <div className="w-full max-w-md text-center">
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-8">
+            <div className="text-green-500 text-5xl mb-4">&#10003;</div>
+            <h2 className="text-xl font-semibold text-gray-800 mb-2">注册成功</h2>
+            <p className="text-gray-500 mb-6">请登录您的账号</p>
+            <Link
+              to="/login"
+              className="inline-block px-6 py-2.5 bg-primary-600 text-white font-medium rounded-lg hover:bg-primary-700 transition"
+            >
+              前往登录
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary-50 to-white px-4">

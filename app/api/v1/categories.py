@@ -4,7 +4,7 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_current_admin
 from app.core.database import get_db
 from app.models.user import User
 from app.models.category import Category
@@ -18,7 +18,7 @@ router = APIRouter(prefix="/categories", tags=["Categories"])
 @router.post("", response_model=CategoryOut, status_code=status.HTTP_201_CREATED)
 async def create_category(
     req: CategoryCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """创建分类"""
@@ -53,7 +53,7 @@ async def list_categories(
 async def rename_category(
     cat_id: int,
     req: CategoryUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """重命名分类"""
@@ -68,7 +68,7 @@ async def rename_category(
 @router.delete("/{cat_id}", response_model=MessageResponse)
 async def delete_category(
     cat_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """删除分类（需无子分类且无资源关联）"""

@@ -1,4 +1,5 @@
 """文件存储抽象层 - 支持本地和 MinIO"""
+import asyncio
 import os
 import shutil
 from pathlib import Path
@@ -19,12 +20,15 @@ class LocalFileStorage:
         return path
 
     async def save(self, file: BinaryIO, filename: str, subdir: str = "") -> str:
-        """保存文件到本地"""
+        """异步保存文件到本地（I/O 放入线程池避免阻塞事件循环）"""
         target_dir = self.ensure_dir(subdir)
         filepath = target_dir / filename
 
-        with open(filepath, "wb") as f:
-            shutil.copyfileobj(file, f)
+        def _write():
+            with open(filepath, "wb") as f:
+                shutil.copyfileobj(file, f)
+
+        await asyncio.get_event_loop().run_in_executor(None, _write)
 
         return str(filepath)
 

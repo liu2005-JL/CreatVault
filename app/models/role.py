@@ -19,13 +19,9 @@ DEFAULT_PERMISSIONS = {
     "member": {
         "resource:upload": True, "resource:list": True, "resource:read": True,
         "resource:update": True, "resource:download": True,
-        "category:create": True, "category:update": True,
-        "tag:create": True, "tag:update": True,
-        "analytics:view": True,
     },
     "viewer": {
         "resource:list": True, "resource:read": True, "resource:download": True,
-        "analytics:view": True,
     },
 }
 

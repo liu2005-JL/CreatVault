@@ -20,7 +20,7 @@ import NotFoundPage from './pages/NotFoundPage';
 export default function App() {
   return (
     <ErrorBoundary>
-      <BrowserRouter>
+      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <AuthProvider>
           <Routes>
             {/* 公开路由 */}
@@ -35,13 +35,34 @@ export default function App() {
                 </ProtectedRoute>
               }
             >
-              <Route path="/" element={<DashboardPage />} />
+              <Route
+                path="/"
+                element={
+                  <ProtectedRoute requireAdmin>
+                    <DashboardPage />
+                  </ProtectedRoute>
+                }
+              />
               <Route path="/resources" element={<ResourceListPage />} />
               <Route path="/resources/:id" element={<ResourceDetailPage />} />
               <Route path="/upload" element={<ResourceUploadPage />} />
               <Route path="/search" element={<SearchPage />} />
-              <Route path="/categories" element={<CategoriesPage />} />
-              <Route path="/tags" element={<TagsPage />} />
+              <Route
+                path="/categories"
+                element={
+                  <ProtectedRoute requireAdmin>
+                    <CategoriesPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/tags"
+                element={
+                  <ProtectedRoute requireAdmin>
+                    <TagsPage />
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/admin/logs"
                 element={

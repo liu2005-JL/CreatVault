@@ -4,9 +4,10 @@ import { useAuth } from '../../context/AuthContext';
 interface Props {
   children: React.ReactNode;
   requiredPermission?: string;
+  requireAdmin?: boolean;
 }
 
-export default function ProtectedRoute({ children, requiredPermission }: Props) {
+export default function ProtectedRoute({ children, requiredPermission, requireAdmin }: Props) {
   const { isAuthenticated, isLoading, user } = useAuth();
   const location = useLocation();
 
@@ -22,17 +23,15 @@ export default function ProtectedRoute({ children, requiredPermission }: Props) 
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  if (requiredPermission && user) {
-    // admin 拥有所有权限，其他角色按名称核对
-    const isAdmin = user.role_name === 'admin';
-    if (!isAdmin) {
-      return (
-        <div className="flex flex-col items-center justify-center h-screen text-gray-500">
-          <p className="text-6xl mb-4">403</p>
-          <p className="text-lg">您没有访问此页面的权限</p>
-        </div>
-      );
-    }
+  const isAdmin = user?.role_name === 'admin';
+
+  if ((requiredPermission || requireAdmin) && !isAdmin) {
+    return (
+      <div className="flex flex-col items-center justify-center h-screen text-gray-500">
+        <p className="text-6xl mb-4">403</p>
+        <p className="text-lg">您没有访问此页面的权限</p>
+      </div>
+    );
   }
 
   return <>{children}</>;

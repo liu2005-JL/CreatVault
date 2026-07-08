@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_current_admin
 from app.core.database import get_db
 from app.models.user import User
 from app.models.tag import Tag
@@ -16,7 +16,7 @@ router = APIRouter(prefix="/tags", tags=["Tags"])
 @router.post("", response_model=TagOut, status_code=status.HTTP_201_CREATED)
 async def create_tag(
     req: TagCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """创建标签"""
@@ -61,7 +61,7 @@ async def list_tags(
 async def update_tag(
     tag_id: int,
     req: TagUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """修改标签名"""
@@ -76,7 +76,7 @@ async def update_tag(
 @router.delete("/{tag_id}", response_model=MessageResponse)
 async def delete_tag(
     tag_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """删除标签"""

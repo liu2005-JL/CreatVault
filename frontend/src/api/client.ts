@@ -4,7 +4,6 @@ const API_BASE = '/api/v1';
 
 const api = axios.create({
   baseURL: API_BASE,
-  headers: { 'Content-Type': 'application/json' },
 });
 
 // 请求拦截器：自动附加 access token
@@ -123,14 +122,9 @@ export const usersApi = {
 
 // ===== Resources =====
 export const resourcesApi = {
-  upload: (formData: FormData) =>
-    api.post('/resources/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    }),
+  upload: (formData: FormData) => api.post('/resources/upload', formData),
   uploadBatch: (formData: FormData) =>
-    api.post('/resources/upload/batch', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    }),
+    api.post('/resources/upload/batch', formData),
   list: (params?: Record<string, string | number | boolean>) =>
     api.get('/resources', { params }),
   getById: (id: number) => api.get(`/resources/${id}`),
