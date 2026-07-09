@@ -1,8 +1,10 @@
 """资源管理接口"""
+import mimetypes
+import os
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, File, Form, status
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_current_admin
@@ -148,16 +150,50 @@ async def download_resource(
 
 
 @router.get("/download/{token}")
-async def serve_download(token: str):
-    """实际文件下载（基于预签名 token）"""
+async def serve_download(token: str, request: Request):
+    """实际文件下载（基于预签名 token），支持视频/音频流式播放"""
     r = await get_redis()
     file_path = await r.get(f"download:{token}")
     if file_path is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invalid or expired download link")
-    import os
     if not os.path.exists(file_path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on disk")
-    return FileResponse(file_path)
+
+    # 根据文件扩展名推断 MIME 类型
+    media_type, _ = mimetypes.guess_type(file_path)
+    if media_type is None:
+        media_type = "application/octet-stream"
+
+    filename = os.path.basename(file_path)
+
+    # 对于视频/音频，使用 inline 方式让浏览器内联播放而非下载
+    if media_type.startswith("video/") or media_type.startswith("audio/"):
+        if media_type.startswith("video/"):
+            # 常见视频格式修正
+            ext = os.path.splitext(file_path)[1].lower()
+            mime_map = {
+                ".mp4": "video/mp4",
+                ".webm": "video/webm",
+                ".mov": "video/quicktime",
+                ".avi": "video/x-msvideo",
+                ".mkv": "video/x-matroska",
+            }
+            media_type = mime_map.get(ext, media_type)
+
+        response = FileResponse(
+            file_path,
+            media_type=media_type,
+            filename=filename,
+            content_disposition_type="inline",
+        )
+        # 显式添加 CORS 头，确保 video 标签跨域请求正常
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS, HEAD"
+        response.headers["Access-Control-Allow-Headers"] = "Range, Content-Type, Authorization"
+        response.headers["Accept-Ranges"] = "bytes"
+        return response
+
+    return FileResponse(file_path, media_type=media_type, filename=filename)
 
 
 @router.post("/{resource_id}/share", response_model=MessageResponse)

@@ -6,6 +6,7 @@ import {
   Image,
   Video,
   Music,
+  Play,
 } from 'lucide-react';
 import { resourcesApi } from '../../api/client';
 import type { ResourceListOut } from '../../types';
@@ -85,6 +86,12 @@ export default function ResourceListPage() {
                         alt={r.original_name}
                         className="w-full h-full object-cover"
                       />
+                    ) : r.mime_type.startsWith('video/') ? (
+                      <div className="w-full h-full bg-gray-900 flex items-center justify-center relative group-hover:bg-gray-800 transition">
+                        <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center group-hover:bg-white/30 group-hover:scale-110 transition">
+                          <Play size={18} className="text-white ml-0.5" />
+                        </div>
+                      </div>
                     ) : (
                       <Icon size={32} className="text-gray-400" />
                     )}

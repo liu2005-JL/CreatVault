@@ -30,7 +30,7 @@ class Settings(BaseSettings):
 
     # 文件存储
     UPLOAD_DIR: str = "uploads"
-    MAX_UPLOAD_SIZE_MB: int = 500
+    MAX_UPLOAD_SIZE_MB: int = 0  # 0 = 无上限
     ALLOWED_MIME_TYPES: List[str] = [
         "image/jpeg", "image/png", "image/gif", "image/webp", "image/svg+xml",
         "video/mp4", "video/webm", "video/quicktime",
@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/2"
 
     # 存储配额 (MB)
-    DEFAULT_STORAGE_QUOTA_MB: int = 10240  # 10 GB
+    DEFAULT_STORAGE_QUOTA_MB: int = 51200  # 50 GB
 
     # 分页
     DEFAULT_PAGE_SIZE: int = 20

@@ -271,14 +271,14 @@ async def get_download_url(
     resource: Resource,
     expires_in: int = 3600,
 ) -> str:
-    """生成预签名下载链接（生产环境用 MinIO presigned URL，这里用本地文件路径）"""
+    """生成预签名下载链接"""
     import secrets
     token = secrets.token_urlsafe(32)
     r = await get_redis()
     await r.setex(f"download:{token}", expires_in, resource.file_path)
 
     await _log_activity(None, None, "resource:download", resource.id, "Download link generated")
-    return f"/api/v1/resources/download/{token}"
+    return f"http://localhost:8000/api/v1/resources/download/{token}"
 
 
 async def generate_share_link(

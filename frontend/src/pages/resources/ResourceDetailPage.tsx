@@ -16,6 +16,7 @@ import { useAuth } from '../../context/AuthContext';
 import type { Resource, Comment } from '../../types';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ProtectedImage from '../../components/common/ProtectedImage';
+import ProtectedVideo from '../../components/common/ProtectedVideo';
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -99,12 +100,23 @@ export default function ResourceDetailPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Preview */}
         <div className="lg:col-span-2 bg-white rounded-xl border border-gray-100 overflow-hidden">
-          <div className="aspect-video bg-gray-100 flex items-center justify-center">
+          <div className="aspect-video bg-black flex items-center justify-center overflow-hidden">
             {resource.mime_type.startsWith('image/') ? (
               <ProtectedImage
                 resourceId={resource.id}
                 alt={resource.original_name}
                 className="max-w-full max-h-full object-contain"
+              />
+            ) : resource.mime_type.startsWith('video/') ? (
+              <ProtectedVideo
+                resourceId={resource.id}
+                className="w-full h-full"
+              />
+            ) : resource.mime_type.startsWith('audio/') ? (
+              <ProtectedVideo
+                resourceId={resource.id}
+                className="w-full h-14"
+                mediaType="audio"
               />
             ) : (
               <Icon size={64} className="text-gray-300" />
