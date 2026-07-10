@@ -25,13 +25,9 @@ export default function ProtectedRoute({ children, requiredPermission, requireAd
 
   const isAdmin = user?.role_name === 'admin';
 
+  // 非管理员访问管理员页面 → 重定向到资源库
   if ((requiredPermission || requireAdmin) && !isAdmin) {
-    return (
-      <div className="flex flex-col items-center justify-center h-screen text-gray-500">
-        <p className="text-6xl mb-4">403</p>
-        <p className="text-lg">您没有访问此页面的权限</p>
-      </div>
-    );
+    return <Navigate to="/resources" replace />;
   }
 
   return <>{children}</>;
