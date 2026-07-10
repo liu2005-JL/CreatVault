@@ -3,12 +3,21 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 
 export default function LoginPage() {
-  const { login, isAuthenticated, isLoading } = useAuth();
+  const { login, isAuthenticated, isLoading, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
   const rawFrom = (location.state as { from?: { pathname: string } })?.from?.pathname;
-  const from = typeof rawFrom === 'string' && rawFrom.startsWith('/') ? rawFrom : '/resources';
+  const isAdminPath = (p: string) =>
+    p === '/' || p.startsWith('/admin') || p === '/categories' || p === '/tags';
+
+  // 计算实际跳转目标：非管理员绝不跳转到管理页面
+  let from: string;
+  if (typeof rawFrom === 'string' && rawFrom.startsWith('/')) {
+    from = isAdminPath(rawFrom) && user?.role_name !== 'admin' ? '/resources' : rawFrom;
+  } else {
+    from = '/resources';
+  }
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
