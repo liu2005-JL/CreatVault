@@ -16,7 +16,7 @@ export default function RegisterPage() {
 
   // 已登录则重定向
   if (!isLoading && isAuthenticated) {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/resources" replace />;
   }
 
   const handleSubmit = async (e: React.FormEvent) => {

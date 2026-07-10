@@ -8,7 +8,7 @@ export default function LoginPage() {
   const location = useLocation();
 
   const rawFrom = (location.state as { from?: { pathname: string } })?.from?.pathname;
-  const from = typeof rawFrom === 'string' && rawFrom.startsWith('/') ? rawFrom : '/';
+  const from = typeof rawFrom === 'string' && rawFrom.startsWith('/') ? rawFrom : '/resources';
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
