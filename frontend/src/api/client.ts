@@ -168,7 +168,7 @@ export const tagsApi = {
 export const analyticsApi = {
   uploadTrends: (params?: Record<string, string>) =>
     api.get('/analytics/upload-trends', { params }),
-  hotResources: (params?: { limit?: number }) =>
+  hotResources: (params?: { top_n?: number }) =>
     api.get('/analytics/hot-resources', { params }),
   userActivity: () => api.get('/analytics/user-activity'),
   storageSummary: () => api.get('/analytics/storage-summary'),

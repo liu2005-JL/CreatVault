@@ -83,9 +83,6 @@ async def get_hot_resources(
                 case((ActivityLog.action.like("%download%"), 1))
             ).label("downloads"),
             func.count(
-                case((ActivityLog.action.like("%comment%"), 1))
-            ).label("comment_logs"),
-            func.count(
                 case((ActivityLog.action.like("%share%"), 1))
             ).label("share_logs"),
             func.count().label("total_events"),
@@ -128,7 +125,7 @@ async def get_hot_resources(
             mime_type=r.mime_type,
             views=row.total_events or 0,
             downloads=row.downloads or 0,
-            comments=comment_count + (row.comment_logs or 0),
+            comments=comment_count,  # 以评论表为准，避免与日志重复计数
         ))
 
     return hot_list
@@ -183,6 +180,8 @@ async def get_user_activity(
 
 async def get_storage_summary(db: AsyncSession) -> StorageSummary:
     """获取存储空间使用概况"""
+    from app.services.settings_service import get_storage_quota_mb
+
     # 总量
     total_result = await db.execute(
         select(
@@ -207,7 +206,8 @@ async def get_storage_summary(db: AsyncSession) -> StorageSummary:
     )
     by_type = {row.type_group or "other": row.count for row in type_result.all()}
 
-    quota = settings.DEFAULT_STORAGE_QUOTA_MB * 1024 * 1024
+    # 配额动态读取（管理员可调）
+    quota = (await get_storage_quota_mb(db)) * 1024 * 1024
 
     return StorageSummary(
         total_used=total_used,
