@@ -92,7 +92,7 @@ async def list_resources(
         db, page, page_size,
         mime_type=mime_type, category_id=category_id,
         uploader_id=uploader_id, sort_by=sort_by, order=order,
-        is_public=is_public,
+        is_public=is_public, current_user=current_user,
     )
     total_pages = max(1, (total + page_size - 1) // page_size)
     return PaginatedResponse(
@@ -108,7 +108,7 @@ async def get_resource(
     db: AsyncSession = Depends(get_db),
 ):
     """资源详情"""
-    r = await get_resource_by_id(db, resource_id)
+    r = await get_resource_by_id(db, resource_id, current_user=current_user)
     return _resource_to_out(r)
 
 
@@ -144,7 +144,7 @@ async def download_resource(
     db: AsyncSession = Depends(get_db),
 ):
     """获取下载链接（返回预签名 URL）"""
-    resource = await get_resource_by_id(db, resource_id)
+    resource = await get_resource_by_id(db, resource_id, current_user=current_user)
     url = await get_download_url(resource)
     return {"download_url": url, "expires_in": 3600}
 
@@ -204,7 +204,7 @@ async def share_resource(
     db: AsyncSession = Depends(get_db),
 ):
     """生成分享链接"""
-    resource = await get_resource_by_id(db, resource_id)
+    resource = await get_resource_by_id(db, resource_id, current_user=current_user)
     link = await generate_share_link(db, resource, req.expires_in_hours, current_user)
     return MessageResponse(message="Share link created", detail=link)
 
@@ -233,7 +233,6 @@ async def create_comment(
     comment = await add_comment(db, resource_id, current_user, req)
     return _comment_to_out(comment)
 
-
 @router.get("/{resource_id}/comments", response_model=PaginatedResponse[CommentOut])
 async def list_comments(
     resource_id: int,
@@ -243,7 +242,7 @@ async def list_comments(
     db: AsyncSession = Depends(get_db),
 ):
     """评论列表"""
-    comments, total = await get_comments(db, resource_id, page, page_size)
+    comments, total = await get_comments(db, resource_id, page, page_size, user=current_user)
     total_pages = max(1, (total + page_size - 1) // page_size)
     return PaginatedResponse(
         items=[_comment_to_out(c) for c in comments],

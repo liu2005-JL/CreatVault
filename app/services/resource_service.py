@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import BinaryIO, Optional
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import select, func
+from sqlalchemy import select, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -140,6 +140,26 @@ async def upload_batch(
     return results
 
 
+def _can_view(resource: Resource, user: User) -> bool:
+    """能否查看/下载资源：公开、上传者本人或管理员"""
+    if resource.is_public:
+        return True
+    if user.id == resource.uploader_id:
+        return True
+    if user.role is not None and user.role.name == "admin":
+        return True
+    return False
+
+
+def _can_manage(resource: Resource, user: User) -> bool:
+    """能否管理（修改/删除/分享）资源：上传者本人或管理员"""
+    if user.id == resource.uploader_id:
+        return True
+    if user.role is not None and user.role.name == "admin":
+        return True
+    return False
+
+
 async def get_resource_list(
     db: AsyncSession,
     page: int = 1,
@@ -150,12 +170,21 @@ async def get_resource_list(
     sort_by: str = "created_at",
     order: str = "desc",
     is_public: Optional[bool] = None,
+    current_user: Optional[User] = None,
 ) -> tuple[list[Resource], int]:
-    """获取资源列表（分页、过滤、排序）"""
+    """获取资源列表（分页、过滤、排序）
+
+    非管理员只能看到公开资源 + 自己上传的资源。
+    """
+    # 可见性条件：公开 OR 自己的（管理员可见全部）
+    visible_cond = or_(Resource.is_public == True, Resource.uploader_id == (current_user.id if current_user else -1))
+    if current_user is not None and current_user.role is not None and current_user.role.name == "admin":
+        visible_cond = Resource.deleted_at.is_(None)
+
     query = (
         select(Resource)
         .options(selectinload(Resource.tags), selectinload(Resource.uploader))
-        .where(Resource.deleted_at.is_(None))
+        .where(Resource.deleted_at.is_(None), visible_cond)
     )
 
     if mime_type:
@@ -168,7 +197,11 @@ async def get_resource_list(
         query = query.where(Resource.is_public == is_public)
 
     # 计数
-    count_query = select(func.count()).select_from(Resource).where(Resource.deleted_at.is_(None))
+    count_query = (
+        select(func.count())
+        .select_from(Resource)
+        .where(Resource.deleted_at.is_(None), visible_cond)
+    )
     if mime_type:
         count_query = count_query.where(Resource.mime_type == mime_type)
     if category_id is not None:
@@ -193,9 +226,9 @@ async def get_resource_list(
 
 
 async def get_resource_by_id(
-    db: AsyncSession, resource_id: int
+    db: AsyncSession, resource_id: int, current_user: Optional[User] = None
 ) -> Resource:
-    """根据 ID 获取资源详情"""
+    """根据 ID 获取资源详情（带可见性校验）"""
     result = await db.execute(
         select(Resource)
         .options(
@@ -209,6 +242,11 @@ async def get_resource_by_id(
     resource = result.scalar_one_or_none()
     if resource is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found")
+    if current_user is not None and not _can_view(resource, current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to view this resource",
+        )
     return resource
 
 
@@ -219,12 +257,10 @@ async def update_resource(
     updated_by: User,
 ) -> Resource:
     """更新资源元信息"""
-    resource = await get_resource_by_id(db, resource_id)
+    resource = await get_resource_by_id(db, resource_id, current_user=updated_by)
 
     # 权限检查：仅上传者或管理员可修改
-    if updated_by.id != resource.uploader_id and (
-        updated_by.role is None or updated_by.role.name != "admin"
-    ):
+    if not _can_manage(resource, updated_by):
         raise HTTPException(status_code=403, detail="You can only edit your own resources")
 
     if req.title is not None:
@@ -254,12 +290,10 @@ async def soft_delete_resource(
     db: AsyncSession, resource_id: int, deleted_by: User
 ) -> None:
     """软删除资源（移入回收站）"""
-    resource = await get_resource_by_id(db, resource_id)
+    resource = await get_resource_by_id(db, resource_id, current_user=deleted_by)
 
     # 权限检查：仅上传者或管理员可删除
-    if deleted_by.id != resource.uploader_id and (
-        deleted_by.role is None or deleted_by.role.name != "admin"
-    ):
+    if not _can_manage(resource, deleted_by):
         raise HTTPException(status_code=403, detail="You can only delete your own resources")
 
     resource.deleted_at = datetime.now(timezone.utc)
@@ -287,7 +321,12 @@ async def generate_share_link(
     expires_hours: int,
     owner: User,
 ) -> str:
-    """生成分享链接"""
+    """生成分享链接（仅资源可见者可分享）"""
+    if not _can_view(resource, owner):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to share this resource",
+        )
     import secrets
     token = secrets.token_urlsafe(32)
     expires_seconds = expires_hours * 3600
@@ -304,8 +343,8 @@ async def add_comment(
     user: User,
     req: CommentCreate,
 ) -> Comment:
-    """给资源添加评论"""
-    resource = await get_resource_by_id(db, resource_id)
+    """给资源添加评论（仅可见者可评论）"""
+    resource = await get_resource_by_id(db, resource_id, current_user=user)
 
     comment = Comment(
         resource_id=resource.id,
@@ -329,9 +368,10 @@ async def get_comments(
     resource_id: int,
     page: int = 1,
     page_size: int = 20,
+    user: Optional[User] = None,
 ) -> tuple[list[Comment], int]:
-    """获取资源评论列表"""
-    await get_resource_by_id(db, resource_id)
+    """获取资源评论列表（仅可见者可查看）"""
+    await get_resource_by_id(db, resource_id, current_user=user)
 
     count_result = await db.execute(
         select(func.count()).select_from(Comment).where(Comment.resource_id == resource_id)
