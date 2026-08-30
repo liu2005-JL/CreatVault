@@ -8,3 +8,4 @@ from app.models.resource_tag import ResourceTag
 from app.models.comment import Comment
 from app.models.activity_log import ActivityLog
 from app.models.project import Project
+from app.models.system_setting import SystemSetting

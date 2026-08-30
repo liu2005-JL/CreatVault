@@ -64,11 +64,23 @@ async def upload_file(
 @router.post("/upload/batch", response_model=list[ResourceOut], status_code=status.HTTP_201_CREATED)
 async def batch_upload(
     files: list[UploadFile] = File(...),
+    title: str = Form(None),
+    description: str = Form(None),
+    category_id: int = Form(None),
+    project_id: int = Form(None),
+    tags: str = Form(""),
+    is_public: bool = Form(False),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """批量上传文件"""
-    resources = await upload_batch(db, files, current_user)
+    """批量上传文件（元数据应用于批次内每个文件）"""
+    tag_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else []
+    resources = await upload_batch(
+        db, files, current_user,
+        title=title, description=description,
+        category_id=category_id, project_id=project_id,
+        tags=tag_list, is_public=is_public,
+    )
     return [_resource_to_out(r) for r in resources]
 
 

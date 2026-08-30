@@ -15,6 +15,7 @@ from app.models.comment import Comment
 from app.models.user import User
 from app.models.activity_log import ActivityLog
 from app.services.file_storage import file_storage
+from app.services.settings_service import get_storage_quota_mb
 from app.utils.file_utils import generate_filename, detect_mime_type
 from app.utils.redis_client import get_redis
 from app.schemas.comment import CommentCreate
@@ -32,14 +33,21 @@ async def upload_single(
     tags: list[str] | None = None,
     is_public: bool = False,
 ) -> Resource:
-    """上传单个文件"""
+    """上传单个文件
+
+    - MIME 类型以扩展名检测为准（不信任客户端 Content-Type）
+    - 分块流式写入临时文件，支持 MAX_UPLOAD_SIZE_MB 上限
+    - 配额从 system_settings 动态读取
+    """
+    import os
+    import tempfile
+    from io import BytesIO
+
     if tags is None:
         tags = []
 
-    # 确定 MIME 类型
-    mime_type = file.content_type or detect_mime_type(file.filename or "")
-
-    # 校验类型（使用已确定的 mime_type 而非原始 content_type）
+    # 权威 MIME：以扩展名检测为准，忽略客户端伪造的 content_type
+    mime_type = detect_mime_type(file.filename or "")
     if mime_type not in settings.ALLOWED_MIME_TYPES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -49,39 +57,55 @@ async def upload_single(
     # 生成唯一文件名
     stored_name = generate_filename(file.filename or "unknown")
 
-    # 流式保存文件（分块读写，避免全量加载到内存）
-    from io import BytesIO
+    max_bytes = (
+        settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+        if settings.MAX_UPLOAD_SIZE_MB and settings.MAX_UPLOAD_SIZE_MB > 0
+        else None
+    )
 
-    # 先读取文件内容到内存（对于大文件 Starlette 会 spool 到磁盘临时文件）
-    # 分块读取以获取文件大小
-    chunks = []
+    # 流式写入临时文件，同时统计大小并校验上限（避免全量读入内存）
+    tmp_path = None
     file_size = 0
-    while True:
-        chunk = await file.read(1024 * 1024)  # 1MB chunks
-        if not chunk:
-            break
-        chunks.append(chunk)
-        file_size += len(chunk)
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=stored_name) as tmp:
+            tmp_path = tmp.name
+            while True:
+                chunk = await file.read(1024 * 1024)  # 1MB chunks
+                if not chunk:
+                    break
+                file_size += len(chunk)
+                if max_bytes is not None and file_size > max_bytes:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail=f"File exceeds maximum upload size of {settings.MAX_UPLOAD_SIZE_MB} MB",
+                    )
+                tmp.write(chunk)
 
-    # 检查配额
-    if uploader.storage_used + file_size > settings.DEFAULT_STORAGE_QUOTA_MB * 1024 * 1024:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="Storage quota exceeded",
-        )
+        # 检查配额（动态读取）
+        quota_mb = await get_storage_quota_mb(db)
+        if uploader.storage_used + file_size > quota_mb * 1024 * 1024:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="Storage quota exceeded",
+            )
 
-    file_content = b"".join(chunks)
-    filepath = await file_storage.save(BytesIO(file_content), stored_name)
+        # 保存到存储
+        with open(tmp_path, "rb") as f:
+            filepath = await file_storage.save(f, stored_name)
 
-    # 解析图片尺寸
-    width, height = None, None
-    if mime_type and mime_type.startswith("image/"):
-        try:
-            from PIL import Image
-            img = Image.open(BytesIO(file_content))
-            width, height = img.size
-        except Exception:
-            pass
+        # 解析图片尺寸（临时文件删除前读取）
+        width, height = None, None
+        if mime_type and mime_type.startswith("image/"):
+            try:
+                from PIL import Image
+                with open(tmp_path, "rb") as f:
+                    img = Image.open(f)
+                    width, height = img.size
+            except Exception:
+                pass
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            os.remove(tmp_path)
 
     # 创建资源记录
     resource = Resource(
@@ -131,11 +155,22 @@ async def upload_batch(
     db: AsyncSession,
     files: list[UploadFile],
     uploader: User,
+    title: Optional[str] = None,
+    description: Optional[str] = None,
+    category_id: Optional[int] = None,
+    project_id: Optional[int] = None,
+    tags: list[str] | None = None,
+    is_public: bool = False,
 ) -> list[Resource]:
-    """批量上传文件"""
+    """批量上传文件（元数据应用于每个文件）"""
     results = []
     for file in files:
-        resource = await upload_single(db, file, uploader)
+        resource = await upload_single(
+            db, file, uploader,
+            title=title, description=description,
+            category_id=category_id, project_id=project_id,
+            tags=tags, is_public=is_public,
+        )
         results.append(resource)
     return results
 
