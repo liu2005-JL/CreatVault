@@ -69,9 +69,14 @@ async def update_current_user(
 
 
 async def update_user_role(
-    db: AsyncSession, user_id: int, role_id: int
+    db: AsyncSession, user_id: int, role_id: int, operator: User
 ) -> User:
-    """修改用户角色"""
+    """修改用户角色（不能降级自己）"""
+    if user_id == operator.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot change your own role",
+        )
     user = await get_user_by_id(db, user_id)
 
     role_result = await db.execute(select(Role).where(Role.id == role_id))
@@ -84,8 +89,30 @@ async def update_user_role(
     return await get_user_by_id(db, user_id)
 
 
-async def disable_user(db: AsyncSession, user_id: int) -> None:
+async def disable_user(db: AsyncSession, user_id: int, operator: User) -> None:
     """禁用用户（软删除）"""
+    if user_id == operator.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot disable your own account",
+        )
     user = await get_user_by_id(db, user_id)
+
+    # 不能禁用最后一个启用中的管理员
+    if user.role is not None and user.role.name == "admin":
+        admin_count = (
+            await db.execute(
+                select(func.count())
+                .select_from(User)
+                .join(Role, User.role_id == Role.id)
+                .where(Role.name == "admin", User.is_active == True)  # noqa: E712
+            )
+        ).scalar() or 0
+        if admin_count <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot disable the last active admin",
+            )
+
     user.is_active = False
     await db.flush()

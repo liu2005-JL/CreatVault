@@ -3,18 +3,19 @@ import os
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select, func
+from sqlalchemy import delete, select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_admin
-from app.core.config import settings
 from app.core.database import get_db
 from app.models.user import User
 from app.models.resource import Resource
 from app.models.activity_log import ActivityLog
 from app.schemas.common import PaginatedResponse, MessageResponse
+from app.schemas.admin import SettingsUpdateRequest
 from app.models.comment import Comment
+from app.services.settings_service import set_setting
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -153,28 +154,35 @@ async def permanent_delete(
     current_user: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """彻底删除资源"""
+    """彻底删除资源（先删 DB 记录并回收配额，再删物理文件）"""
     result = await db.execute(
-        select(Resource).where(Resource.id == res_id, Resource.deleted_at.isnot(None))
+        select(Resource)
+        .options(selectinload(Resource.uploader))
+        .where(Resource.id == res_id, Resource.deleted_at.isnot(None))
     )
     resource = result.scalar_one_or_none()
     if resource is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not in recycle bin")
 
-    # 删除物理文件
-    try:
-        if os.path.exists(resource.file_path):
-            os.remove(resource.file_path)
-    except Exception:
-        pass
+    # 删除关联评论（明确删除，而非依赖外键级联）
+    await db.execute(delete(Comment).where(Comment.resource_id == resource.id))
 
-    # 删除关联评论
-    await db.execute(
-        select(Comment).where(Comment.resource_id == resource.id)
-    )
-    # 删除
+    # 回收用户配额
+    if resource.uploader is not None:
+        resource.uploader.storage_used = max(0, resource.uploader.storage_used - resource.size)
+
+    file_path = resource.file_path
+
+    # 先删 DB 行：DB 失败时物理文件不丢
     await db.delete(resource)
     await db.flush()
+
+    # 再删除物理文件
+    try:
+        if file_path and os.path.exists(file_path):
+            os.remove(file_path)
+    except Exception:
+        pass
 
     return MessageResponse(message="Resource permanently deleted")
 
@@ -183,22 +191,23 @@ async def permanent_delete(
 
 @router.put("/settings", response_model=MessageResponse)
 async def update_settings(
-    storage_quota_mb: int | None = Query(None, ge=100),
-    allow_registration: bool | None = Query(None),
+    req: SettingsUpdateRequest,
     current_user: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """更新系统设置（当前支持存储配额）"""
-    result = {"updated": []}
+    """更新系统设置（持久化到 system_settings 表）"""
+    updated = []
 
-    if storage_quota_mb is not None:
-        settings.DEFAULT_STORAGE_QUOTA_MB = storage_quota_mb
-        result["updated"].append(f"storage_quota_mb={storage_quota_mb}")
+    if req.storage_quota_mb is not None:
+        await set_setting(db, "storage_quota_mb", req.storage_quota_mb)
+        updated.append(f"storage_quota_mb={req.storage_quota_mb}")
 
-    if allow_registration is not None:
-        result["updated"].append(f"allow_registration={allow_registration}")
+    if req.allow_registration is not None:
+        await set_setting(db, "allow_registration", req.allow_registration)
+        updated.append(f"allow_registration={req.allow_registration}")
 
+    await db.flush()
     return MessageResponse(
         message="Settings updated",
-        detail=", ".join(result["updated"]) if result["updated"] else "No changes",
+        detail=", ".join(updated) if updated else "No changes",
     )

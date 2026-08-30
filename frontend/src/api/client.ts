@@ -183,7 +183,7 @@ export const adminApi = {
   restore: (id: number) => api.post(`/admin/recycle-bin/${id}/restore`),
   permanentDelete: (id: number) =>
     api.delete(`/admin/recycle-bin/${id}/permanent`),
-  updateSettings: (data: { default_storage_quota_mb: number }) =>
+  updateSettings: (data: { storage_quota_mb?: number; allow_registration?: boolean }) =>
     api.put('/admin/settings', data),
 };
 

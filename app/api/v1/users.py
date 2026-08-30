@@ -88,7 +88,7 @@ async def change_user_role(
     db: AsyncSession = Depends(get_db),
 ):
     """修改用户角色"""
-    await update_user_role(db, user_id, req.role_id)
+    await update_user_role(db, user_id, req.role_id, current_user)
     return MessageResponse(message="Role updated successfully")
 
 
@@ -99,7 +99,7 @@ async def delete_user(
     db: AsyncSession = Depends(get_db),
 ):
     """禁用用户"""
-    await disable_user(db, user_id)
+    await disable_user(db, user_id, current_user)
     return MessageResponse(message="User disabled successfully")
 
 

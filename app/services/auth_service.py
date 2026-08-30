@@ -29,6 +29,15 @@ def _login_failure_key(login: str) -> str:
 
 async def register_user(db: AsyncSession, req: RegisterRequest) -> User:
     """用户注册"""
+    # 检查注册开关
+    from app.services.settings_service import get_allow_registration
+
+    if not await get_allow_registration(db):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Registration is disabled by the administrator",
+        )
+
     # 检查用户名/邮箱是否已存在
     existing = await db.execute(
         select(User).where((User.username == req.username) | (User.email == req.email))
