@@ -28,7 +28,7 @@ class LocalFileStorage:
             with open(filepath, "wb") as f:
                 shutil.copyfileobj(file, f)
 
-        await asyncio.get_event_loop().run_in_executor(None, _write)
+        await asyncio.to_thread(_write)
 
         return str(filepath)
 

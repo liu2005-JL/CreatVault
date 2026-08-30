@@ -23,8 +23,12 @@ async def get_current_user(
     """获取当前登录用户"""
     token = credentials.credentials
 
-    # 检查黑名单
-    if await is_token_blacklisted(token):
+    # 检查黑名单（Redis 不可用时放行，避免全站 500）
+    try:
+        blacklisted = await is_token_blacklisted(token)
+    except Exception:
+        blacklisted = False
+    if blacklisted:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token has been revoked",

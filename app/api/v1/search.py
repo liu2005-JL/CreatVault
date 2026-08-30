@@ -1,4 +1,6 @@
 """高级搜索接口"""
+from datetime import date
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,8 +22,8 @@ async def search(
     category_id: int | None = Query(None),
     mime_type: str | None = Query(None),
     uploader_id: int | None = Query(None),
-    date_from: str | None = Query(None),
-    date_to: str | None = Query(None),
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
     size_min: int | None = Query(None),
     size_max: int | None = Query(None),
     sort_by: str = Query("created_at"),
@@ -32,8 +34,6 @@ async def search(
     db: AsyncSession = Depends(get_db),
 ):
     """高级搜索：支持多条件组合、排序、分页"""
-    from datetime import date as date_type
-
     tag_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else None
 
     params = SearchParams(
@@ -42,8 +42,8 @@ async def search(
         category_id=category_id,
         mime_type=mime_type,
         uploader_id=uploader_id,
-        date_from=date_type.fromisoformat(date_from) if date_from else None,
-        date_to=date_type.fromisoformat(date_to) if date_to else None,
+        date_from=date_from,
+        date_to=date_to,
         size_min=size_min,
         size_max=size_max,
         sort_by=sort_by,

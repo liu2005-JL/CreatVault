@@ -29,7 +29,7 @@ async def get_users_list(
     is_active: Optional[bool] = None,
 ) -> tuple[list[User], int]:
     """获取用户列表（分页）"""
-    query = select(User).options(selectinload(User.role))
+    query = select(User).options(selectinload(User.role)).order_by(User.id)
 
     if is_active is not None:
         query = query.where(User.is_active == is_active)

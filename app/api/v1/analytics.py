@@ -25,16 +25,16 @@ router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
 @router.get("/upload-trends", response_model=list[UploadTrend])
 async def upload_trends(
-    start_date: str = Query(None, description="开始日期 YYYY-MM-DD，默认 30 天前"),
-    end_date: str = Query(None, description="结束日期 YYYY-MM-DD，默认今天"),
+    start_date: date | None = Query(None, description="开始日期 YYYY-MM-DD，默认 30 天前"),
+    end_date: date | None = Query(None, description="结束日期 YYYY-MM-DD，默认今天"),
     granularity: str = Query("day", pattern="^(day|week|month)$"),
     current_user: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """上传趋势：按天/周/月聚合"""
     today = date.today()
-    end = date.fromisoformat(end_date) if end_date else today
-    start = date.fromisoformat(start_date) if start_date else end - timedelta(days=30)
+    end = end_date or today
+    start = start_date or end - timedelta(days=30)
 
     return await get_upload_trends(db, start, end, granularity)
 
@@ -42,31 +42,25 @@ async def upload_trends(
 @router.get("/hot-resources", response_model=list[HotResource])
 async def hot_resources(
     top_n: int = Query(default=10, ge=1, le=50),
-    start_date: str = Query(None),
-    end_date: str = Query(None),
+    start_date: date | None = Query(None),
+    end_date: date | None = Query(None),
     current_user: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """资源热度排名 TOP-N"""
-    start = date.fromisoformat(start_date) if start_date else None
-    end = date.fromisoformat(end_date) if end_date else None
-
-    return await get_hot_resources(db, top_n, start, end)
+    return await get_hot_resources(db, top_n, start_date, end_date)
 
 
 @router.get("/user-activity", response_model=list[UserActivity])
 async def user_activity(
     top_n: int = Query(default=10, ge=1, le=50),
-    start_date: str = Query(None),
-    end_date: str = Query(None),
+    start_date: date | None = Query(None),
+    end_date: date | None = Query(None),
     current_user: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """用户活跃度排名 TOP-N"""
-    start = date.fromisoformat(start_date) if start_date else None
-    end = date.fromisoformat(end_date) if end_date else None
-
-    return await get_user_activity(db, top_n, start, end)
+    return await get_user_activity(db, top_n, start_date, end_date)
 
 
 @router.get("/storage-summary", response_model=StorageSummary)

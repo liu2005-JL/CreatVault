@@ -309,6 +309,8 @@ async def update_resource(
     if req.tags is not None:
         resource.tags.clear()
         await _set_resource_tags(db, resource, req.tags)
+        # 重新加载标签（refresh 会从 DB 重新读取，避免响应返回旧的空集合）
+        await db.refresh(resource, attribute_names=["tags"])
     if req.is_public is not None:
         resource.is_public = req.is_public
 
@@ -332,6 +334,10 @@ async def soft_delete_resource(
         raise HTTPException(status_code=403, detail="You can only delete your own resources")
 
     resource.deleted_at = datetime.now(timezone.utc)
+
+    # 回收配额
+    if resource.uploader is not None:
+        resource.uploader.storage_used = max(0, resource.uploader.storage_used - resource.size)
 
     await _log_activity(db, deleted_by.id, "resource:delete", resource_id, "Soft deleted")
 
@@ -471,13 +477,16 @@ async def _log_activity(
     resource_id: int | None,
     details: str | None,
 ) -> None:
-    """记录操作日志"""
+    """记录操作日志（IP 取自请求上下文）"""
     if db is None:
         return
+    from app.core.context import request_ip
+
     log = ActivityLog(
         user_id=user_id,
         action=action,
         resource_id=resource_id,
         details=details,
+        ip_address=request_ip.get(),
     )
     db.add(log)

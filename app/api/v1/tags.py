@@ -64,11 +64,15 @@ async def update_tag(
     current_user: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """修改标签名"""
+    """修改标签名（重名返回 409）"""
     tag = await db.get(Tag, tag_id)
     if tag is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tag not found")
-    tag.name = req.name.strip().lower()
+    new_name = req.name.strip().lower()
+    existing = await db.execute(select(Tag).where(Tag.name == new_name, Tag.id != tag_id))
+    if existing.scalar_one_or_none():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Tag already exists")
+    tag.name = new_name
     await db.flush()
     return _to_out(tag)
 
