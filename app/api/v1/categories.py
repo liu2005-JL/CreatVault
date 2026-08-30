@@ -39,14 +39,30 @@ async def list_categories(
     db: AsyncSession = Depends(get_db),
 ):
     """分类树（嵌套结构）"""
-    result = await db.execute(
-        select(Category)
-        .options(selectinload(Category.children))
-        .where(Category.parent_id.is_(None))
-        .order_by(Category.name)
-    )
-    roots = result.scalars().all()
-    return [_to_tree(c) for c in roots]
+    result = await db.execute(select(Category).order_by(Category.name))
+    all_cats = result.scalars().all()
+
+    # 在 Python 中构建树：避免访问未预加载的 ORM 关系
+    # （lazy="selectin" 未预加载时在异步下触发惰性 SQL 会抛 MissingGreenlet）
+    by_parent: dict[int | None, list[Category]] = {}
+    for c in all_cats:
+        by_parent.setdefault(c.parent_id, []).append(c)
+
+    def build(parent_id: int | None) -> list[CategoryOut]:
+        nodes = []
+        for c in by_parent.get(parent_id, []):
+            nodes.append(
+                CategoryOut(
+                    id=c.id,
+                    name=c.name,
+                    parent_id=c.parent_id,
+                    created_at=c.created_at,
+                    children=build(c.id),
+                )
+            )
+        return nodes
+
+    return build(None)
 
 
 @router.put("/{cat_id}", response_model=CategoryOut)
