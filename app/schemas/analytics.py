@@ -1,12 +1,5 @@
 """数据分析 Schema"""
-from datetime import date
 from pydantic import BaseModel
-
-
-class TrendsQuery(BaseModel):
-    start_date: date
-    end_date: date
-    granularity: str = "day"  # day / week / month
 
 
 class UploadTrend(BaseModel):

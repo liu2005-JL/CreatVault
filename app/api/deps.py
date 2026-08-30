@@ -1,7 +1,5 @@
 """API 依赖注入 - 用户认证与权限校验"""
-from typing import List
-
-from fastapi import Depends, HTTPException, status, Request
+from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -65,35 +63,6 @@ async def get_current_user(
         )
 
     return user
-
-
-class PermissionChecker:
-    """权限检查器 - 用于路由级权限控制"""
-
-    def __init__(self, required_permissions: List[str]):
-        self.required_permissions = required_permissions
-
-    async def __call__(self, current_user: User = Depends(get_current_user)):
-        role = current_user.role
-        if role is None:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="No role assigned",
-            )
-
-        perms = role.permissions or {}
-        for perm in self.required_permissions:
-            if not perms.get(perm, False):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"Missing permission: {perm}",
-                )
-        return current_user
-
-
-# 预定义权限依赖
-require_admin = PermissionChecker([])  # admin 角色硬编码检查
-require_member = PermissionChecker(["resource:upload", "resource:list"])
 
 
 async def get_current_admin(

@@ -3,16 +3,6 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
-class ResourceCreateRequest(BaseModel):
-    """上传/创建资源的元信息（可选）"""
-    title: str | None = Field(None, max_length=256)
-    description: str | None = None
-    category_id: int | None = None
-    project_id: int | None = None
-    tags: list[str] = []
-    is_public: bool = False
-
-
 class ResourceUpdateRequest(BaseModel):
     title: str | None = Field(None, max_length=256)
     description: str | None = None
@@ -59,11 +49,6 @@ class ResourceListOut(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
-
-
-class DownloadUrlResponse(BaseModel):
-    download_url: str
-    expires_in: int
 
 
 class ShareLinkRequest(BaseModel):
