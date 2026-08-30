@@ -41,7 +41,7 @@ services:
       - .env
     environment:
       # 容器内使用服务名通信，覆盖 .env 中的 localhost
-      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/creatvault
+      DATABASE_URL: postgresql+asyncpg://postgres:${DB_PASSWORD:-postgres}@postgres:5432/creatvault
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
@@ -68,7 +68,7 @@ services:
       - .env
     environment:
       # 容器内使用服务名通信，覆盖 .env 中的 localhost
-      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/creatvault
+      DATABASE_URL: postgresql+asyncpg://postgres:${DB_PASSWORD:-postgres}@postgres:5432/creatvault
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
