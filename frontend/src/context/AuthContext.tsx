@@ -74,12 +74,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     const token = localStorage.getItem('access_token');
+    const refreshToken = localStorage.getItem('refresh_token');
     // 先清空本地状态，再调用 API（即使 API 失败也要清空）
     localStorage.removeItem('access_token');
     localStorage.removeItem('refresh_token');
     setUser(null);
     try {
-      if (token) await authApi.logout(token);
+      if (token) await authApi.logout(token, refreshToken);
     } catch {
       // 忽略登出接口错误
     }

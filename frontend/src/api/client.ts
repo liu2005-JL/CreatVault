@@ -105,7 +105,8 @@ export const authApi = {
     api.post('/auth/login', data),
   refresh: (refresh_token: string) =>
     api.post('/auth/refresh', { refresh_token }),
-  logout: (token: string) => api.post('/auth/logout', { token }),
+  logout: (token: string, refreshToken?: string | null) =>
+    api.post('/auth/logout', { token, refresh_token: refreshToken }),
 };
 
 // ===== Users =====

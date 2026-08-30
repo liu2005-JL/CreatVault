@@ -1,5 +1,5 @@
 """认证业务逻辑"""
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -16,7 +16,15 @@ from app.core.security import (
 from app.models.user import User
 from app.models.role import Role
 from app.schemas.auth import RegisterRequest, LoginRequest, TokenResponse
-from app.utils.redis_client import add_token_to_blacklist
+from app.utils.redis_client import add_token_to_blacklist, get_redis, is_token_blacklisted
+
+# 登录限流：15 分钟内最多 5 次失败
+LOGIN_MAX_ATTEMPTS = 5
+LOGIN_WINDOW_SECONDS = 15 * 60
+
+
+def _login_failure_key(login: str) -> str:
+    return f"login:fail:{login.lower()}"
 
 
 async def register_user(db: AsyncSession, req: RegisterRequest) -> User:
@@ -53,7 +61,21 @@ async def register_user(db: AsyncSession, req: RegisterRequest) -> User:
 
 
 async def login_user(db: AsyncSession, req: LoginRequest) -> TokenResponse:
-    """用户登录"""
+    """用户登录（带失败限流，Redis 不可用时降级为不限流）"""
+    key = _login_failure_key(req.login)
+    try:
+        r = await get_redis()
+        fails = int(await r.get(key) or 0)
+        if fails >= LOGIN_MAX_ATTEMPTS:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed login attempts, please try again later",
+            )
+    except HTTPException:
+        raise
+    except Exception:
+        r = None  # Redis 不可用 → 跳过限流
+
     # 支持用户名或邮箱登录
     result = await db.execute(
         select(User).where(
@@ -63,6 +85,14 @@ async def login_user(db: AsyncSession, req: LoginRequest) -> TokenResponse:
     user = result.scalar_one_or_none()
 
     if user is None or not verify_password(req.password, user.hashed_password):
+        if r is not None:
+            try:
+                pipe = r.pipeline()
+                pipe.incr(key)
+                pipe.expire(key, LOGIN_WINDOW_SECONDS)
+                await pipe.execute()
+            except Exception:
+                pass
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid credentials",
@@ -74,6 +104,13 @@ async def login_user(db: AsyncSession, req: LoginRequest) -> TokenResponse:
             detail="Account is disabled",
         )
 
+    # 登录成功：清空失败计数
+    if r is not None:
+        try:
+            await r.delete(key)
+        except Exception:
+            pass
+
     token_data = {"sub": str(user.id), "username": user.username}
     access_token = create_access_token(token_data)
     refresh_token = create_refresh_token(token_data)
@@ -84,8 +121,8 @@ async def login_user(db: AsyncSession, req: LoginRequest) -> TokenResponse:
     )
 
 
-async def refresh_access_token(refresh_token_str: str) -> TokenResponse:
-    """刷新令牌"""
+async def refresh_access_token(db: AsyncSession, refresh_token_str: str) -> TokenResponse:
+    """刷新令牌：校验 token 类型/黑名单/用户仍存在且启用"""
     payload = decode_token(refresh_token_str)
     if payload is None or payload.get("type") != "refresh":
         raise HTTPException(
@@ -94,7 +131,6 @@ async def refresh_access_token(refresh_token_str: str) -> TokenResponse:
         )
 
     # 检查是否在黑名单
-    from app.utils.redis_client import is_token_blacklisted
     if await is_token_blacklisted(refresh_token_str):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -102,8 +138,29 @@ async def refresh_access_token(refresh_token_str: str) -> TokenResponse:
         )
 
     user_id = payload.get("sub")
-    username = payload.get("username")
-    token_data = {"sub": user_id, "username": username}
+    if user_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token payload",
+        )
+    try:
+        user_id_int = int(user_id)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token payload",
+        )
+
+    # 校验用户仍存在且启用
+    result = await db.execute(select(User).where(User.id == user_id_int))
+    user = result.scalar_one_or_none()
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User no longer exists or is disabled",
+        )
+
+    token_data = {"sub": str(user.id), "username": user.username}
 
     access_token = create_access_token(token_data)
     new_refresh_token = create_refresh_token(token_data)
@@ -118,12 +175,16 @@ async def refresh_access_token(refresh_token_str: str) -> TokenResponse:
     )
 
 
-async def logout_user(access_token: str) -> None:
-    """登出：将 access token 加入黑名单"""
-    payload = decode_token(access_token)
-    if payload:
+async def logout_user(access_token: str, refresh_token: str | None = None) -> None:
+    """登出：将 access token（及可选的 refresh token）加入黑名单"""
+    for token in (access_token, refresh_token):
+        if not token:
+            continue
+        payload = decode_token(token)
+        if not payload:
+            continue
         expire_at = payload.get("exp", 0)
-        from datetime import datetime, timezone
         now = datetime.now(timezone.utc).timestamp()
         remaining = max(0, int(expire_at - now))
-        await add_token_to_blacklist(access_token, remaining)
+        if remaining > 0:
+            await add_token_to_blacklist(token, remaining)

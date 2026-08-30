@@ -35,13 +35,13 @@ async def login(req: LoginRequest, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/refresh", response_model=TokenResponse)
-async def refresh(req: RefreshTokenRequest):
+async def refresh(req: RefreshTokenRequest, db: AsyncSession = Depends(get_db)):
     """刷新令牌"""
-    return await refresh_access_token(req.refresh_token)
+    return await refresh_access_token(db, req.refresh_token)
 
 
 @router.post("/logout")
 async def logout(req: LogoutRequest):
-    """登出"""
-    await logout_user(req.token)
+    """登出（同时吊销 access 与 refresh token）"""
+    await logout_user(req.token, req.refresh_token)
     return MessageResponse(message="Logged out successfully")

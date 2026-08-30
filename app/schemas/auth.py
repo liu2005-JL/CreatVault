@@ -26,3 +26,4 @@ class RefreshTokenRequest(BaseModel):
 
 class LogoutRequest(BaseModel):
     token: str
+    refresh_token: str | None = Field(None, description="同时吊销的 refresh token")
