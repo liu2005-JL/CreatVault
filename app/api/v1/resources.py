@@ -152,22 +152,45 @@ async def delete_resource(
 @router.get("/{resource_id}/download")
 async def download_resource(
     resource_id: int,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """获取下载链接（返回预签名 URL）"""
     resource = await get_resource_by_id(db, resource_id, current_user=current_user)
-    url = await get_download_url(resource)
+    url = await get_download_url(
+        resource, base_url=str(request.base_url), user_id=current_user.id
+    )
     return {"download_url": url, "expires_in": 3600}
 
 
 @router.get("/download/{token}")
-async def serve_download(token: str, request: Request):
+async def serve_download(
+    token: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
     """实际文件下载（基于预签名 token），支持视频/音频流式播放"""
+    import json
+
+    from app.models.activity_log import ActivityLog
+
     r = await get_redis()
-    file_path = await r.get(f"download:{token}")
-    if file_path is None:
+    raw = await r.get(f"download:{token}")
+    if raw is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invalid or expired download link")
+
+    # 兼容旧格式（纯路径字符串）
+    try:
+        data = json.loads(raw)
+        file_path = data["path"]
+        resource_id = data.get("resource_id")
+        downloader_id = data.get("user_id")
+    except (json.JSONDecodeError, TypeError, KeyError):
+        file_path = raw
+        resource_id = None
+        downloader_id = None
+
     if not os.path.exists(file_path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on disk")
 
@@ -177,6 +200,19 @@ async def serve_download(token: str, request: Request):
         media_type = "application/octet-stream"
 
     filename = os.path.basename(file_path)
+
+    # 记录真实下载日志（用于热度统计）
+    try:
+        db.add(ActivityLog(
+            user_id=downloader_id,
+            action="resource:download",
+            resource_id=resource_id,
+            details=f"Downloaded {filename}",
+        ))
+        await db.flush()
+    except Exception:
+        # 日志失败不影响下载
+        pass
 
     # 对于视频/音频，使用 inline 方式让浏览器内联播放而非下载
     if media_type.startswith("video/") or media_type.startswith("audio/"):
@@ -212,12 +248,15 @@ async def serve_download(token: str, request: Request):
 async def share_resource(
     resource_id: int,
     req: ShareLinkRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """生成分享链接"""
     resource = await get_resource_by_id(db, resource_id, current_user=current_user)
-    link = await generate_share_link(db, resource, req.expires_in_hours, current_user)
+    link = await generate_share_link(
+        db, resource, req.expires_in_hours, current_user, base_url=str(request.base_url)
+    )
     return MessageResponse(message="Share link created", detail=link)
 
 

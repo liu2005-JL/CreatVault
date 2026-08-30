@@ -339,15 +339,27 @@ async def soft_delete_resource(
 async def get_download_url(
     resource: Resource,
     expires_in: int = 3600,
+    base_url: Optional[str] = None,
+    user_id: Optional[int] = None,
 ) -> str:
-    """生成预签名下载链接"""
+    """生成预签名下载链接
+
+    - 使用请求的 base_url 而非硬编码 localhost
+    - Redis 中记录 {path, resource_id, user_id}，供真实下载时记录日志
+    """
+    import json
     import secrets
     token = secrets.token_urlsafe(32)
+    payload = json.dumps({
+        "path": resource.file_path,
+        "resource_id": resource.id,
+        "user_id": user_id,
+    })
     r = await get_redis()
-    await r.setex(f"download:{token}", expires_in, resource.file_path)
+    await r.setex(f"download:{token}", expires_in, payload)
 
-    await _log_activity(None, None, "resource:download", resource.id, "Download link generated")
-    return f"http://localhost:8000/api/v1/resources/download/{token}"
+    base = (base_url or "http://localhost:8000/").rstrip("/") + "/"
+    return f"{base}api/v1/resources/download/{token}"
 
 
 async def generate_share_link(
@@ -355,8 +367,9 @@ async def generate_share_link(
     resource: Resource,
     expires_hours: int,
     owner: User,
+    base_url: Optional[str] = None,
 ) -> str:
-    """生成分享链接（仅资源可见者可分享）"""
+    """生成分享链接（仅资源可见者可分享），返回完整 URL"""
     if not _can_view(resource, owner):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -369,7 +382,8 @@ async def generate_share_link(
     await r.setex(f"share:{token}", expires_seconds, str(resource.id))
 
     await _log_activity(db, owner.id, "resource:share", resource.id, f"Share link created ({expires_hours}h)")
-    return f"/api/v1/resources/shared/{token}"
+    base = (base_url or "http://localhost:8000/").rstrip("/") + "/"
+    return f"{base}api/v1/resources/shared/{token}"
 
 
 async def add_comment(
