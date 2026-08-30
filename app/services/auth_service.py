@@ -31,16 +31,21 @@ async def register_user(db: AsyncSession, req: RegisterRequest) -> User:
             detail="Username or email already registered",
         )
 
-    # 默认 member 角色（id=2）
+    # 默认 member 角色（按名称查找，避免硬编码 ID）
     role_result = await db.execute(select(Role).where(Role.name == "member"))
     role = role_result.scalar_one_or_none()
+    if role is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Member role is not initialized",
+        )
 
     user = User(
         username=req.username,
         email=req.email,
         hashed_password=hash_password(req.password),
         nickname=req.nickname,
-        role_id=role.id if role else 2,
+        role_id=role.id,
     )
     db.add(user)
     await db.flush()

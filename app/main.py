@@ -5,14 +5,18 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
+from app.init_db import init_db
 from app.middleware.logging import ActivityLoggingMiddleware
+from app.preload import seed_roles
 from app.utils.redis_client import init_redis, close_redis
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """应用生命周期管理"""
-    # 启动
+    # 启动：建表 + 种子角色 + Redis（保证全新部署可用）
+    await init_db()
+    await seed_roles()
     await init_redis()
     yield
     # 关闭

@@ -16,7 +16,8 @@ class User(Base):
     nickname: Mapped[str | None] = mapped_column(String(64), default=None)
     avatar_url: Mapped[str | None] = mapped_column(String(512), default=None)
 
-    role_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("roles.id"), nullable=False, default=3)
+    # 默认 member 角色（与 seed 顺序一致：admin=1, member=2, viewer=3）
+    role_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("roles.id"), nullable=False, default=2)
     role: Mapped["Role"] = relationship("Role", lazy="selectin")
 
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
