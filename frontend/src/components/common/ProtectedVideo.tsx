@@ -114,7 +114,6 @@ export default function ProtectedVideo({ resourceId, className, mediaType = 'vid
         onLoadedMetadata={handleLoadedMetadata}
         onError={handleMediaError}
         className="w-full h-full"
-        style={{ display: videoReady ? 'block' : 'block' }}
       />
     </div>
   );
