@@ -159,7 +159,8 @@ export const categoriesApi = {
 // ===== Tags =====
 export const tagsApi = {
   create: (name: string) => api.post('/tags', { name }),
-  list: (params?: { q?: string }) => api.get('/tags', { params }),
+  list: (params?: { q?: string; page?: number; page_size?: number }) =>
+    api.get('/tags', { params }),
   update: (id: number, name: string) => api.put(`/tags/${id}`, { name }),
   delete: (id: number) => api.delete(`/tags/${id}`),
 };

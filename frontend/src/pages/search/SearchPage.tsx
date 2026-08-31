@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Search } from 'lucide-react';
-import { searchApi } from '../../api/client';
+import { Search, Image as ImageIcon, Video, Music, FileText, X } from 'lucide-react';
+import { searchApi, tagsApi } from '../../api/client';
 import type { ResourceListOut } from '../../types';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ProtectedImage from '../../components/common/ProtectedImage';
@@ -13,36 +13,80 @@ function formatSize(bytes: number) {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
+// 类型筛选项：value 传给后端 mime_type（支持 /* 前缀与逗号列表）
+const TYPE_OPTIONS = [
+  { label: '全部类型', value: '', icon: null },
+  { label: '图片', value: 'image/*', icon: ImageIcon },
+  { label: '视频', value: 'video/*', icon: Video },
+  { label: '音频', value: 'audio/*', icon: Music },
+  { label: 'PDF', value: 'application/pdf', icon: FileText },
+  {
+    label: '压缩包',
+    value: 'application/zip,application/x-zip-compressed,application/x-rar-compressed',
+    icon: FileText,
+  },
+];
+
 export default function SearchPage() {
   const [q, setQ] = useState('');
+  const [mimeType, setMimeType] = useState('');
+  const [selectedTag, setSelectedTag] = useState('');
+  const [allTags, setAllTags] = useState<{ id: number; name: string }[]>([]);
   const [results, setResults] = useState<ResourceListOut[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
 
+  useEffect(() => {
+    tagsApi
+      .list({ page_size: 200 })
+      .then(({ data }) => setAllTags(data.items ?? []))
+      .catch(() => {});
+  }, []);
+
+  const hasFilter = Boolean(q.trim() || mimeType || selectedTag);
+
   const doSearch = () => {
-    if (!q.trim()) return;
+    if (!hasFilter) return;
     setLoading(true);
     setSearched(true);
+    const params: Record<string, string | number> = { page: 1, page_size: 20 };
+    if (q.trim()) params.q = q.trim();
+    if (mimeType) params.mime_type = mimeType;
+    if (selectedTag) params.tags = selectedTag;
     searchApi
-      .search({ q, page: 1, page_size: 20 })
+      .search(params)
       .then(({ data }) => {
         setResults(data.items);
         setTotal(data.total);
       })
+      .catch(() => {
+        setResults([]);
+        setTotal(0);
+      })
       .finally(() => setLoading(false));
+  };
+
+  const clearFilters = () => {
+    setQ('');
+    setMimeType('');
+    setSelectedTag('');
+    setResults([]);
+    setTotal(0);
+    setSearched(false);
   };
 
   return (
     <div>
       <h2 className="text-2xl font-bold text-gray-800 mb-6">高级搜索</h2>
 
-      <div className="flex gap-3 mb-8">
+      {/* 关键词 */}
+      <div className="flex gap-3 mb-4">
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && doSearch()}
-          placeholder="搜索文件名、标签、类型..."
+          placeholder="搜索文件名、标题、标签或类型（如 png、mp4）..."
           className="flex-1 px-4 py-2.5 border border-gray-200 rounded-lg outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
         />
         <button
@@ -51,6 +95,60 @@ export default function SearchPage() {
         >
           <Search size={16} /> 搜索
         </button>
+      </div>
+
+      {/* 类型筛选 */}
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <span className="text-xs text-gray-500 mr-1">类型：</span>
+        {TYPE_OPTIONS.map((opt) => {
+          const all = opt.value === '';
+          const active = !all && mimeType === opt.value;
+          return (
+            <button
+              key={opt.label}
+              onClick={() => {
+                setMimeType(all ? '' : opt.value);
+                setSearched(false);
+              }}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm transition border ${
+                (all && mimeType === '') || active
+                  ? 'bg-primary-600 text-white border-primary-600'
+                  : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+              }`}
+            >
+              {opt.icon && <opt.icon size={14} />}
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 标签筛选 */}
+      <div className="flex flex-wrap items-center gap-2 mb-6">
+        <span className="text-xs text-gray-500 mr-1">标签：</span>
+        <select
+          value={selectedTag}
+          onChange={(e) => {
+            setSelectedTag(e.target.value);
+            setSearched(false);
+          }}
+          className="px-3 py-1.5 border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-500 bg-white"
+        >
+          <option value="">全部标签</option>
+          {allTags.map((t) => (
+            <option key={t.id} value={t.name}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+        {hasFilter && (
+          <button
+            onClick={clearFilters}
+            className="flex items-center gap-1 px-3 py-1.5 text-xs text-gray-500 hover:text-red-500 transition"
+          >
+            <X size={14} /> 清空筛选
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -87,6 +185,18 @@ export default function SearchPage() {
                       {formatSize(r.size)} · {r.mime_type} ·{' '}
                       {new Date(r.created_at).toLocaleDateString('zh-CN')}
                     </p>
+                    {r.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {r.tags.map((t) => (
+                          <span
+                            key={t}
+                            className="px-1.5 py-0.5 bg-primary-50 text-primary-600 text-[10px] rounded"
+                          >
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </Link>
               ))}

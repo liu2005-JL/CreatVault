@@ -20,7 +20,7 @@ async def search_resources(
 
     conditions = []
 
-    # 全文搜索
+    # 全文搜索（含 MIME 类型，输入 "png"/"mp4" 也能命中）
     if params.q:
         conditions.append(
             or_(
@@ -28,6 +28,7 @@ async def search_resources(
                 Resource.filename.ilike(f"%{params.q}%"),
                 Resource.title.ilike(f"%{params.q}%"),
                 Resource.description.ilike(f"%{params.q}%"),
+                Resource.mime_type.ilike(f"%{params.q}%"),
             )
         )
 
@@ -40,9 +41,17 @@ async def search_resources(
     if params.category_id is not None:
         conditions.append(Resource.category_id == params.category_id)
 
-    # 类型
+    # 类型：支持精确值、逗号分隔列表、"image/*" 前缀匹配
     if params.mime_type:
-        conditions.append(Resource.mime_type == params.mime_type)
+        parts = [p.strip() for p in params.mime_type.split(",") if p.strip()]
+        mime_conds = []
+        for m in parts:
+            if m.endswith("/*"):
+                mime_conds.append(Resource.mime_type.startswith(m[:-1]))
+            else:
+                mime_conds.append(Resource.mime_type == m)
+        if mime_conds:
+            conditions.append(or_(*mime_conds))
 
     # 上传者
     if params.uploader_id is not None:
