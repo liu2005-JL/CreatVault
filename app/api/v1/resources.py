@@ -36,6 +36,18 @@ from app.utils.redis_client import get_redis
 router = APIRouter(prefix="/resources", tags=["Resources"])
 
 
+def _public_base_url(request: Request) -> str:
+    """构造对浏览器可达的公开 base URL。
+
+    优先使用反向代理传入的 X-Forwarded-* 头，否则退回请求自身的 base_url。
+    """
+    forwarded_host = request.headers.get("x-forwarded-host")
+    if forwarded_host:
+        scheme = request.headers.get("x-forwarded-proto") or request.url.scheme
+        return f"{scheme}://{forwarded_host}/"
+    return str(request.base_url)
+
+
 # ─── 上传 ───────────────────────────────────────────────────────
 
 @router.post("/upload", response_model=ResourceOut, status_code=status.HTTP_201_CREATED)
@@ -159,7 +171,7 @@ async def download_resource(
     """获取下载链接（返回预签名 URL）"""
     resource = await get_resource_by_id(db, resource_id, current_user=current_user)
     url = await get_download_url(
-        resource, base_url=str(request.base_url), user_id=current_user.id
+        resource, base_url=_public_base_url(request), user_id=current_user.id
     )
     return {"download_url": url, "expires_in": 3600}
 
@@ -214,8 +226,11 @@ async def serve_download(
         # 日志失败不影响下载
         pass
 
-    # 对于视频/音频，使用 inline 方式让浏览器内联播放而非下载
-    if media_type.startswith("video/") or media_type.startswith("audio/"):
+    # 图片/视频/音频/PDF 以 inline 方式展示（浏览器内联预览/播放），其余附件下载
+    # SVG 保持 attachment，避免直接打开时执行内嵌脚本
+    inline_types = ("video/", "audio/", "image/", "application/pdf")
+    is_inline = media_type.startswith(inline_types) and media_type != "image/svg+xml"
+    if is_inline:
         if media_type.startswith("video/"):
             # 常见视频格式修正
             ext = os.path.splitext(file_path)[1].lower()
@@ -234,7 +249,7 @@ async def serve_download(
             filename=filename,
             content_disposition_type="inline",
         )
-        # 显式添加 CORS 头，确保 video 标签跨域请求正常
+        # 显式添加 CORS 头，确保 video/img 标签跨域请求正常
         response.headers["Access-Control-Allow-Origin"] = "*"
         response.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS, HEAD"
         response.headers["Access-Control-Allow-Headers"] = "Range, Content-Type, Authorization"
@@ -255,7 +270,7 @@ async def share_resource(
     """生成分享链接"""
     resource = await get_resource_by_id(db, resource_id, current_user=current_user)
     link = await generate_share_link(
-        db, resource, req.expires_in_hours, current_user, base_url=str(request.base_url)
+        db, resource, req.expires_in_hours, current_user, base_url=_public_base_url(request)
     )
     return MessageResponse(message="Share link created", detail=link)
 

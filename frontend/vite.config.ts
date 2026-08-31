@@ -13,7 +13,9 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: apiTarget,
-        changeOrigin: true,
+        // 保留原始 Host，使后端 request.base_url 为浏览器可访问的主机名
+        // （下载/分享链接直接可被浏览器打开）
+        changeOrigin: false,
       },
     },
   },

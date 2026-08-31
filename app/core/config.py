@@ -36,7 +36,7 @@ class Settings(BaseSettings):
         "video/mp4", "video/webm", "video/quicktime",
         "audio/mpeg", "audio/wav", "audio/ogg",
         "application/pdf",
-        "application/zip", "application/x-rar-compressed",
+        "application/zip", "application/x-zip-compressed", "application/x-rar-compressed",
     ]
 
     # Celery

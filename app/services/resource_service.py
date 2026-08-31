@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import BinaryIO, Optional
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -175,19 +175,8 @@ async def upload_batch(
     return results
 
 
-def _can_view(resource: Resource, user: User) -> bool:
-    """能否查看/下载资源：公开、上传者本人或管理员"""
-    if resource.is_public:
-        return True
-    if user.id == resource.uploader_id:
-        return True
-    if user.role is not None and user.role.name == "admin":
-        return True
-    return False
-
-
 def _can_manage(resource: Resource, user: User) -> bool:
-    """能否管理（修改/删除/分享）资源：上传者本人或管理员"""
+    """能否管理（修改/删除）资源：上传者本人或管理员"""
     if user.id == resource.uploader_id:
         return True
     if user.role is not None and user.role.name == "admin":
@@ -207,19 +196,11 @@ async def get_resource_list(
     is_public: Optional[bool] = None,
     current_user: Optional[User] = None,
 ) -> tuple[list[Resource], int]:
-    """获取资源列表（分页、过滤、排序）
-
-    非管理员只能看到公开资源 + 自己上传的资源。
-    """
-    # 可见性条件：公开 OR 自己的（管理员可见全部）
-    visible_cond = or_(Resource.is_public == True, Resource.uploader_id == (current_user.id if current_user else -1))
-    if current_user is not None and current_user.role is not None and current_user.role.name == "admin":
-        visible_cond = Resource.deleted_at.is_(None)
-
+    """获取资源列表（分页、过滤、排序）— 团队成员可查看全部未删除资源"""
     query = (
         select(Resource)
         .options(selectinload(Resource.tags), selectinload(Resource.uploader))
-        .where(Resource.deleted_at.is_(None), visible_cond)
+        .where(Resource.deleted_at.is_(None))
     )
 
     if mime_type:
@@ -235,7 +216,7 @@ async def get_resource_list(
     count_query = (
         select(func.count())
         .select_from(Resource)
-        .where(Resource.deleted_at.is_(None), visible_cond)
+        .where(Resource.deleted_at.is_(None))
     )
     if mime_type:
         count_query = count_query.where(Resource.mime_type == mime_type)
@@ -277,11 +258,6 @@ async def get_resource_by_id(
     resource = result.scalar_one_or_none()
     if resource is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found")
-    if current_user is not None and not _can_view(resource, current_user):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You do not have permission to view this resource",
-        )
     return resource
 
 
@@ -309,8 +285,6 @@ async def update_resource(
     if req.tags is not None:
         resource.tags.clear()
         await _set_resource_tags(db, resource, req.tags)
-        # 重新加载标签（refresh 会从 DB 重新读取，避免响应返回旧的空集合）
-        await db.refresh(resource, attribute_names=["tags"])
     if req.is_public is not None:
         resource.is_public = req.is_public
 
@@ -320,6 +294,10 @@ async def update_resource(
 
     await _log_activity(db, updated_by.id, "resource:update", resource_id, "Updated metadata")
     await db.flush()
+
+    # flush 后 onupdate 列(updated_at)会被标记过期，异步下访问会抛 MissingGreenlet；
+    # 同时刷新可让响应返回最新标签集合
+    await db.refresh(resource)
     return resource
 
 
@@ -375,12 +353,7 @@ async def generate_share_link(
     owner: User,
     base_url: Optional[str] = None,
 ) -> str:
-    """生成分享链接（仅资源可见者可分享），返回完整 URL"""
-    if not _can_view(resource, owner):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You do not have permission to share this resource",
-        )
+    """生成分享链接（团队成员均可分享），返回完整 URL"""
     import secrets
     token = secrets.token_urlsafe(32)
     expires_seconds = expires_hours * 3600
