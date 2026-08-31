@@ -1,20 +1,22 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Upload,
   FileText,
-  Image,
+  Image as ImageIcon,
   Video,
   Music,
   Play,
+  Search,
+  X,
 } from 'lucide-react';
-import { resourcesApi } from '../../api/client';
+import { searchApi, tagsApi } from '../../api/client';
 import type { ResourceListOut } from '../../types';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ProtectedImage from '../../components/common/ProtectedImage';
 
 const typeIcon = (mime: string) => {
-  if (mime.startsWith('image/')) return Image;
+  if (mime.startsWith('image/')) return ImageIcon;
   if (mime.startsWith('video/')) return Video;
   if (mime.startsWith('audio/')) return Music;
   return FileText;
@@ -27,23 +29,69 @@ function formatSize(bytes: number) {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
+// 类型筛选项：与搜索页保持一致
+const TYPE_OPTIONS = [
+  { label: '全部类型', value: '', icon: null },
+  { label: '图片', value: 'image/*', icon: ImageIcon },
+  { label: '视频', value: 'video/*', icon: Video },
+  { label: '音频', value: 'audio/*', icon: Music },
+  { label: 'PDF', value: 'application/pdf', icon: FileText },
+  {
+    label: '压缩包',
+    value: 'application/zip,application/x-zip-compressed,application/x-rar-compressed',
+    icon: FileText,
+  },
+];
+
 export default function ResourceListPage() {
   const [resources, setResources] = useState<ResourceListOut[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+
+  // 筛选条件
+  const [q, setQ] = useState('');
+  const [mimeType, setMimeType] = useState('');
+  const [selectedTag, setSelectedTag] = useState('');
+  const [allTags, setAllTags] = useState<{ id: number; name: string }[]>([]);
+
   const pageSize = 20;
 
   useEffect(() => {
+    tagsApi
+      .list({ page_size: 200 })
+      .then(({ data }) => setAllTags(data.items ?? []))
+      .catch(() => {});
+  }, []);
+
+  const fetchList = useCallback(() => {
     setLoading(true);
-    resourcesApi
-      .list({ page, page_size: pageSize })
+    // 复用搜索接口（无筛选时返回全部未删除资源）
+    const params: Record<string, string | number> = { page, page_size: pageSize };
+    if (q.trim()) params.q = q.trim();
+    if (mimeType) params.mime_type = mimeType;
+    if (selectedTag) params.tags = selectedTag;
+    searchApi
+      .search(params)
       .then(({ data }) => {
         setResources(data.items);
         setTotal(data.total);
       })
       .finally(() => setLoading(false));
-  }, [page]);
+  }, [page, q, mimeType, selectedTag]);
+
+  useEffect(() => {
+    fetchList();
+  }, [fetchList]);
+
+  const hasFilter = Boolean(q.trim() || mimeType || selectedTag);
+
+  const clearFilters = () => {
+    setQ('');
+    setMimeType('');
+    setSelectedTag('');
+    setPage(1);
+  };
 
   if (loading) return <LoadingSpinner />;
 
@@ -52,7 +100,9 @@ export default function ResourceListPage() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h2 className="text-2xl font-bold text-gray-800">资源库</h2>
-          <p className="text-gray-500 text-sm mt-1">共 {total} 个资源</p>
+          <p className="text-gray-500 text-sm mt-1">
+            共 {total} 个资源{hasFilter ? '（已筛选）' : ''}
+          </p>
         </div>
         <Link
           to="/upload"
@@ -63,10 +113,81 @@ export default function ResourceListPage() {
         </Link>
       </div>
 
+      {/* 筛选栏：关键词 + 类型 + 标签 */}
+      <div className="bg-white rounded-xl border border-gray-100 p-3 mb-6 space-y-3">
+        <div className="flex gap-2">
+          <input
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
+            onKeyDown={(e) => e.key === 'Enter' && setPage(1)}
+            placeholder="搜索名称、类型（如 png、mp4）..."
+            className="flex-1 px-3 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+          />
+          <button
+            onClick={() => setPage(1)}
+            className="flex items-center gap-1.5 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition text-sm"
+          >
+            <Search size={15} /> 筛选
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {TYPE_OPTIONS.map((opt) => {
+            const all = opt.value === '';
+            const active = !all && mimeType === opt.value;
+            return (
+              <button
+                key={opt.label}
+                onClick={() => {
+                  setMimeType(all ? '' : opt.value);
+                  setPage(1);
+                }}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm transition border ${
+                  (all && mimeType === '') || active
+                    ? 'bg-primary-600 text-white border-primary-600'
+                    : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                }`}
+              >
+                {opt.icon && <opt.icon size={14} />}
+                {opt.label}
+              </button>
+            );
+          })}
+
+          <select
+            value={selectedTag}
+            onChange={(e) => {
+              setSelectedTag(e.target.value);
+              setPage(1);
+            }}
+            className="ml-auto px-3 py-1.5 border border-gray-200 rounded-lg text-sm outline-none bg-white"
+          >
+            <option value="">全部标签</option>
+            {allTags.map((t) => (
+              <option key={t.id} value={t.name}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+
+          {hasFilter && (
+            <button
+              onClick={clearFilters}
+              className="flex items-center gap-1 px-3 py-1.5 text-xs text-gray-500 hover:text-red-500 transition"
+            >
+              <X size={14} /> 清空
+            </button>
+          )}
+        </div>
+      </div>
+
       {resources.length === 0 ? (
         <div className="text-center py-20 text-gray-400">
           <Upload size={48} className="mx-auto mb-4 opacity-50" />
-          <p>暂未上传任何资源</p>
+          <p>{hasFilter ? '没有符合条件的资源' : '暂未上传任何资源'}</p>
         </div>
       ) : (
         <>
@@ -103,6 +224,18 @@ export default function ResourceListPage() {
                     <span>{formatSize(r.size)}</span>
                     <span>{r.uploader_name ?? ''}</span>
                   </div>
+                  {r.tags.length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {r.tags.slice(0, 3).map((t) => (
+                        <span
+                          key={t}
+                          className="px-1.5 py-0.5 bg-primary-50 text-primary-600 text-[10px] rounded"
+                        >
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </Link>
               );
             })}
